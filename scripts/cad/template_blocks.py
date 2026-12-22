@@ -183,14 +183,24 @@ def place_balanced_rudder_solepiece(
     rudder_poly = rudder_poly.difference(hull_poly.buffer(40.0))
     cv.emit_polygon(tf, rudder_poly, layer=layer)
 
-    # 2) 舵杆法兰盘 + 双线舵杆闭合矩形（上端精确接死 hull_poly 下缘，下端由 Shapely 精确求交贴死舵顶！）
+    # 2) 舵杆法兰盘 + 双线舵杆闭合矩形（上端精确接死 hull_poly 下缘，下端布尔扣除舵叶保证零重叠！）
     rud_spans = trim_vertical_in_poly(x_stock_mm, rudder_poly) if isinstance(rudder_poly, Polygon) else []
     z_rud_top_at_stk = rud_spans[-1][1] if rud_spans else z_top_fwd
-    palm_h = 55.0
+    palm_h = 52.0
     palm_w = 2.4 * stock_dia_mm
-    palm_poly = rect_poly(x_stock_mm - 0.5 * palm_w, z_rud_top_at_stk,
-                          x_stock_mm + 0.5 * palm_w, min(z_rud_top_at_stk + palm_h, z_hull_stk - 30.0))
+    rud_l_sp = trim_vertical_in_poly(x_stock_mm - 0.5 * palm_w, rudder_poly) if isinstance(rudder_poly, Polygon) else []
+    z_palm_bot = max(z_rud_top_at_stk, (rud_l_sp[-1][1] if rud_l_sp else z_rud_top_at_stk))
+    z_palm_top = min(z_palm_bot + palm_h, z_hull_stk - 35.0)
+    if z_palm_top <= z_palm_bot + 15.0:
+        z_palm_bot = z_rud_top_at_stk
+        z_palm_top = min(z_rud_top_at_stk + palm_h, z_hull_stk - 25.0)
+    palm_poly = rect_poly(x_stock_mm - 0.5 * palm_w, z_palm_bot, x_stock_mm + 0.5 * palm_w, z_palm_top).difference(rudder_poly)
     cv.emit_polygon(tf, palm_poly, layer=layer)
+    # 若法兰盘高于舵顶中心，补一段短舵颈连接舵顶与法兰底（0 悬空！）
+    if z_palm_bot > z_rud_top_at_stk + 1.0:
+        hs_n = 0.5 * stock_dia_mm
+        neck_r = rect_poly(x_stock_mm - hs_n, z_rud_top_at_stk - 30.0, x_stock_mm + hs_n, z_palm_bot).difference(rudder_poly)
+        cv.emit_polygon(tf, neck_r, layer=layer)
 
     hs = 0.5 * stock_dia_mm
     z_stk_l = _hull_bottom_z_at(hull_poly, x_stock_mm - hs)

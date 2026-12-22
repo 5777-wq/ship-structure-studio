@@ -676,9 +676,10 @@ class CadCanvas:
             x, y, h = float(item["x"]), float(item["y"]), max(1.6, float(item["h"]))
             if txt not in big_tokens:
                 h = min(h, 2.4)
-            # A1 顶部 "主要尺度" 抬高 4.2 mm，避免紧压首行 "总长 LOA"
+            # A1 顶部 "主要尺度" 精确定位于首行 "总长 LOA"(571.1) 与顶部对中符号(579.0)正中，零压线！
             if frame_key == "frame_HH_A1" and txt == "主要尺度":
-                y += 4.2
+                y = 575.6
+                h = 3.6
             self.text(x, y, txt, h=h, layer="图框", align="mc", wf=0.72)
 
         rows = [("总长 LOA", "LOA"), ("垂线间长 LPP", "LPP"), ("型宽 B", "B"), ("型深 D", "D"),
@@ -934,6 +935,52 @@ def audit_topology_strict(
                             "arc_layer": ly, "line_layer": sly, "hit": (round(p.x, 2), round(p.y, 2)),
                         })
 
+    # 4) 检查全图文字与文字重叠、文字与线段穿切碰撞（杜绝任何压线压字隐患）
+    text_boxes = []
+    for e in msp:
+        if e.dxftype() != "TEXT":
+            continue
+        s = e.dxf.text.strip()
+        if not s:
+            continue
+        h = float(e.dxf.height)
+        rot = float(e.dxf.rotation)
+        wf = float(getattr(e.dxf, "width", 0.67))
+        w = sum((0.92 if ord(ch) > 127 else 0.54) for ch in s) * h * wf
+        ha = getattr(e.dxf, "halign", 0)
+        va = getattr(e.dxf, "valign", 0)
+        pt = e.dxf.align_point if (ha != 0 or va != 0) else e.dxf.insert
+        px, py = float(pt.x), float(pt.y)
+        x0 = 0.0 if ha == 0 else (-0.5 * w if ha in (1, 4) else -w)
+        y0 = 0.0 if va in (0, 1) else (-0.5 * h if va == 2 else -h)
+        cr, sr = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+        corners = [
+            (px + cx * cr - cy * sr, py + cx * sr + cy * cr)
+            for cx, cy in ((x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h))
+        ]
+        pg = Polygon(corners).buffer(-0.08)
+        if not pg.is_empty:
+            text_boxes.append((s, pg, px, py))
+
+    text_text_hits = []
+    for i in range(len(text_boxes)):
+        for j in range(i + 1, len(text_boxes)):
+            if text_boxes[i][1].intersects(text_boxes[j][1]):
+                area = text_boxes[i][1].intersection(text_boxes[j][1]).area
+                if area > 0.05:
+                    text_text_hits.append((text_boxes[i][0], text_boxes[j][0], round(area, 2)))
+
+    text_line_hits = []
+    for s, pg, px, py in text_boxes:
+        bx0, by0, bx1, by1 = pg.bounds
+        for a, b, sly, _ in all_segs:
+            if max(a[0], b[0]) < bx0 or min(a[0], b[0]) > bx1 or max(a[1], b[1]) < by0 or min(a[1], b[1]) > by1:
+                continue
+            inter = LineString([a, b]).intersection(pg)
+            if inter.length > 0.15:
+                text_line_hits.append({"text": s, "x": round(px, 1), "y": round(py, 1), "layer": sly, "len": round(inter.length, 2)})
+                break
+
     return {
         "file": str(dxf_path.name),
         "tol_mm": tol_mm,
@@ -944,8 +991,12 @@ def audit_topology_strict(
         "arc_float_samples": arc_float[:10],
         "arc_pierce_count": len(arc_pierce),
         "arc_pierce_samples": arc_pierce[:10],
+        "text_text_hits": len(text_text_hits),
+        "text_line_hits": len(text_line_hits),
+        "text_line_samples": text_line_hits[:10],
         "bad_text_count": len(bad_texts),
         "bad_texts": bad_texts[:10],
         "layer_counts": dict(layer_counts),
-        "pass": (len(dangling) == 0 and len(arc_float) == 0 and len(arc_pierce) == 0 and len(bad_texts) == 0),
+        "pass": (len(dangling) == 0 and len(arc_float) == 0 and len(arc_pierce) == 0
+                 and len(bad_texts) == 0 and len(text_text_hits) == 0 and len(text_line_hits) == 0),
     }
