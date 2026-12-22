@@ -621,9 +621,16 @@ class CadCanvas:
         dx, dy = p2[0] - p1[0], p2[1] - p1[1]
         sl = math.hypot(dx, dy)
         ux, uy = dx / sl, dy / sl
+        nx, ny = -uy, ux
+        hw = 0.18
         for ep, sgn in ((p1, -1.0), (p2, 1.0)):
             bo = (ep[0] + sgn * ux * bar_len, ep[1] + sgn * uy * bar_len)
-            self.line(ep, bo, layer="粗实线")
+            # 粗实剖切短杠用实心薄矩表示（与 AutoCAD 0.35 mm 粗杠等宽且零悬空端点）
+            self.solid_quad(
+                (ep[0] + nx * hw, ep[1] + ny * hw), (bo[0] + nx * hw, bo[1] + ny * hw),
+                (bo[0] - nx * hw, bo[1] - ny * hw), (ep[0] - nx * hw, ep[1] - ny * hw),
+                layer="标注",
+            )
             at = (bo[0] + vx * arrow_len, bo[1] + vy * arrow_len)
             self.line(bo, at, layer="标注")
             self.arrow(at, bo, length=1.25, layer="标注")
@@ -734,21 +741,35 @@ class CadCanvas:
         out, _ = proc.communicate(timeout=150)
         txt = out.decode("utf-16le", errors="ignore")
         (tmpdir / f"{tag}.log.txt").write_text(txt, encoding="utf-8")
+        locked_fallbacks: List[str] = []
         if dwg_path is not None:
             if not tmp_dwg.exists():
                 raise RuntimeError(f"AutoCAD DWG failed for {slug}: {txt[-600:]}")
             dwg_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(tmp_dwg, dwg_path)
+            try:
+                shutil.copyfile(tmp_dwg, dwg_path)
+            except PermissionError:
+                alt = dwg_path.with_name(dwg_path.stem + "_new" + dwg_path.suffix)
+                shutil.copyfile(tmp_dwg, alt)
+                dwg_path = alt
+                locked_fallbacks.append(str(alt))
         if pdf_path is not None:
             if not tmp_pdf.exists():
                 raise RuntimeError(f"AutoCAD PDF failed for {slug}: {txt[-600:]}")
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(tmp_pdf, pdf_path)
+            try:
+                shutil.copyfile(tmp_pdf, pdf_path)
+            except PermissionError:
+                alt = pdf_path.with_name(pdf_path.stem + "_new" + pdf_path.suffix)
+                shutil.copyfile(tmp_pdf, alt)
+                pdf_path = alt
+                locked_fallbacks.append(str(alt))
         return {
             "dxf": str(dxf_path),
             "dwg": str(dwg_path) if dwg_path else None,
             "pdf": str(pdf_path) if pdf_path else None,
             "pdf_size": pdf_path.stat().st_size if (pdf_path and pdf_path.exists()) else 0,
+            "locked_fallbacks": locked_fallbacks,
         }
 
 
@@ -761,17 +782,21 @@ def audit_topology_strict(
     check_layers: Sequence[str] = ("粗实线", "粗虚线"),
     min_seg_len_mm: float = 2.5,
 ) -> dict:
-    """图论拓扑断线/飞线严格门禁（0.05 mm 精度）：
-    检查指定结构图层中所有线段端点是否落在任意结构线（含 T 型交点）tol_mm 容差内。
+    """图论拓扑断线/飞线/穿弧严格门禁（0.05 mm 精度）：
+    1) 检查指定结构图层中所有线段端点是否落在任意结构线（含 T 型交点）tol_mm 容差内；
+    2) 检查所有结构图层（含细实线）ARC 圆弧两端点是否精确贴合于结构线或中心线（0 悬空）；
+    3) 检查是否存在任意结构线/细双点线捅穿结构圆弧内部（如梁拱弦线误穿 R200 半圆弧）。
     """
     doc = ezdxf.readfile(str(dxf_path))
     msp = doc.modelspace()
-    all_segs: List[Tuple[Pt, Pt, str]] = []
+    all_segs: List[Tuple[Pt, Pt, str, int]] = []
     target_endpoints: List[Tuple[Pt, int, str]] = []
+    arcs_check: List[Tuple[float, float, float, float, float, str, int, Pt, Pt]] = []
     bad_texts: List[str] = []
     layer_counts: Dict[str, int] = defaultdict(int)
+    arc_struct_layers = {"粗实线", "粗虚线", "细实线", "细虚线"}
 
-    for e in msp:
+    for eid, e in enumerate(msp):
         t = e.dxftype()
         ly = e.dxf.layer
         layer_counts[ly] += 1
@@ -782,11 +807,11 @@ def audit_topology_strict(
         elif t == "LINE":
             p1 = (float(e.dxf.start.x), float(e.dxf.start.y))
             p2 = (float(e.dxf.end.x), float(e.dxf.end.y))
-            idx = len(all_segs)
-            all_segs.append((p1, p2, ly))
-            if ly in check_layers and math.hypot(p2[0] - p1[0], p2[1] - p1[1]) >= min_seg_len_mm:
-                target_endpoints.append((p1, idx, ly))
-                target_endpoints.append((p2, idx, ly))
+            seg_len = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+            all_segs.append((p1, p2, ly, eid))
+            if ly in check_layers and seg_len >= min_seg_len_mm:
+                target_endpoints.append((p1, eid, ly))
+                target_endpoints.append((p2, eid, ly))
         elif t == "LWPOLYLINE":
             pts = [(float(p[0]), float(p[1])) for p in e.get_points()]
             n = len(pts)
@@ -798,24 +823,43 @@ def audit_topology_strict(
                 p1, p2 = pts[i], pts[(i + 1) % n]
                 if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) < 1e-5:
                     continue
-                idx = len(all_segs)
-                all_segs.append((p1, p2, ly))
+                all_segs.append((p1, p2, ly, eid))
                 if not closed and ly in check_layers and (i == 0 or i == m - 1):
                     ep = p1 if i == 0 else p2
                     if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) >= min_seg_len_mm:
-                        target_endpoints.append((ep, idx, ly))
+                        target_endpoints.append((ep, eid, ly))
+        elif t == "ARC":
+            c = (float(e.dxf.center.x), float(e.dxf.center.y))
+            r = float(e.dxf.radius)
+            a0, a1 = float(e.dxf.start_angle), float(e.dxf.end_angle)
+            ps = (c[0] + r * math.cos(math.radians(a0)), c[1] + r * math.sin(math.radians(a0)))
+            pe = (c[0] + r * math.cos(math.radians(a1)), c[1] + r * math.sin(math.radians(a1)))
+            span = (a1 - a0) % 360.0
+            if span == 0.0:
+                span = 360.0
+            n_seg = max(16, int(span / 6.0))
+            apts = [
+                (c[0] + r * math.cos(math.radians(a0 + span * k / n_seg)),
+                 c[1] + r * math.sin(math.radians(a0 + span * k / n_seg)))
+                for k in range(n_seg + 1)
+            ]
+            for k in range(n_seg):
+                all_segs.append((apts[k], apts[k + 1], ly, eid))
+            if ly in arc_struct_layers:
+                arcs_check.append((c[0], c[1], r, a0, a1, ly, eid, ps, pe))
 
-    # 空间网格加速点到其他线段的最短距离（含端点连接与 T 型交点贴合）
+    # 空间网格加速点到其他线段的最短距离（分别建结构层网格 & 全图层含中心线网格）
     cell_sz = 12.0
-    grid: Dict[Tuple[int, int], List[int]] = defaultdict(list)
-    for idx, (a, b, ly) in enumerate(all_segs):
-        if ly in ("中心线", "标注", "文字"):
-            continue
+    grid_struct: Dict[Tuple[int, int], List[int]] = defaultdict(list)
+    grid_all: Dict[Tuple[int, int], List[int]] = defaultdict(list)
+    for idx, (a, b, ly, _) in enumerate(all_segs):
         x0, x1 = int(math.floor(min(a[0], b[0]) / cell_sz)), int(math.floor(max(a[0], b[0]) / cell_sz))
         y0, y1 = int(math.floor(min(a[1], b[1]) / cell_sz)), int(math.floor(max(a[1], b[1]) / cell_sz))
         for gx in range(x0, x1 + 1):
             for gy in range(y0, y1 + 1):
-                grid[(gx, gy)].append(idx)
+                grid_all[(gx, gy)].append(idx)
+                if ly not in ("中心线", "标注", "文字"):
+                    grid_struct[(gx, gy)].append(idx)
 
     def pt_seg_dist(px: float, py: float, a: Pt, b: Pt) -> float:
         vx, vy = b[0] - a[0], b[1] - a[1]
@@ -825,29 +869,70 @@ def audit_topology_strict(
         t = max(0.0, min(1.0, ((px - a[0]) * vx + (py - a[1]) * vy) / l2))
         return math.hypot(px - (a[0] + t * vx), py - (a[1] + t * vy))
 
-    dangling = []
-    for (px, py), own_idx, ly in target_endpoints:
+    def nearest_gap(px: float, py: float, skip_eid: int, grid_ref: Dict[Tuple[int, int], List[int]]) -> float:
         gx, gy = int(math.floor(px / cell_sz)), int(math.floor(py / cell_sz))
         best = 1e9
         seen = set()
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
-                for j in grid.get((gx + dx, gy + dy), ()):
-                    if j == own_idx or j in seen:
+                for j in grid_ref.get((gx + dx, gy + dy), ()):
+                    if j in seen:
                         continue
                     seen.add(j)
-                    a, b, _ = all_segs[j]
+                    a, b, _, oeid = all_segs[j]
+                    if oeid == skip_eid:
+                        continue
                     d = pt_seg_dist(px, py, a, b)
                     if d < best:
                         best = d
                         if best <= tol_mm:
-                            break
-                if best <= tol_mm:
-                    break
-            if best <= tol_mm:
-                break
+                            return best
+        return best
+
+    dangling = []
+    for (px, py), own_eid, ly in target_endpoints:
+        best = nearest_gap(px, py, own_eid, grid_struct)
         if best > tol_mm:
             dangling.append({"x": round(px, 2), "y": round(py, 2), "layer": ly, "gap_mm": round(best, 3)})
+
+    # 检查结构圆弧端点悬空 + 线段捅穿圆弧内部
+    arc_float = []
+    arc_pierce = []
+    pierce_check_layers = {"粗实线", "粗虚线", "细实线", "细虚线", "细双点", "粗单点", "粗双点"}
+    for cx, cy, r, a0, a1, ly, own_eid, ps, pe in arcs_check:
+        for tag, pt in (("start", ps), ("end", pe)):
+            gap = nearest_gap(pt[0], pt[1], own_eid, grid_all)
+            if gap > tol_mm:
+                arc_float.append({"end": tag, "x": round(pt[0], 2), "y": round(pt[1], 2),
+                                  "layer": ly, "r_mm": round(r, 2), "gap_mm": round(gap, 3)})
+        span = (a1 - a0) % 360.0
+        if span == 0.0:
+            span = 360.0
+        apts = [
+            (cx + r * math.cos(math.radians(a0 + span * k / 24.0)),
+             cy + r * math.sin(math.radians(a0 + span * k / 24.0)))
+            for k in range(25)
+        ]
+        als = LineString(apts)
+        p_s, p_e = Point(ps), Point(pe)
+        for a, b, sly, seid in all_segs:
+            if seid == own_eid or sly not in pierce_check_layers:
+                continue
+            if max(a[0], b[0]) < cx - r - 0.1 or min(a[0], b[0]) > cx + r + 0.1:
+                continue
+            if max(a[1], b[1]) < cy - r - 0.1 or min(a[1], b[1]) > cy + r + 0.1:
+                continue
+            ls = LineString([a, b])
+            if ls.crosses(als):
+                ip = ls.intersection(als)
+                pts_i = [ip] if ip.geom_type == "Point" else (list(ip.geoms) if hasattr(ip, "geoms") else [])
+                for p in pts_i:
+                    if (p.distance(p_s) > 0.15 and p.distance(p_e) > 0.15
+                            and p.distance(Point(a)) > 0.15 and p.distance(Point(b)) > 0.15):
+                        arc_pierce.append({
+                            "arc_c": (round(cx, 2), round(cy, 2)), "r_mm": round(r, 2),
+                            "arc_layer": ly, "line_layer": sly, "hit": (round(p.x, 2), round(p.y, 2)),
+                        })
 
     return {
         "file": str(dxf_path.name),
@@ -855,8 +940,12 @@ def audit_topology_strict(
         "checked_endpoints": len(target_endpoints),
         "dangling_count": len(dangling),
         "dangling_samples": dangling[:15],
+        "arc_float_count": len(arc_float),
+        "arc_float_samples": arc_float[:10],
+        "arc_pierce_count": len(arc_pierce),
+        "arc_pierce_samples": arc_pierce[:10],
         "bad_text_count": len(bad_texts),
         "bad_texts": bad_texts[:10],
         "layer_counts": dict(layer_counts),
-        "pass": (len(dangling) == 0 and len(bad_texts) == 0),
+        "pass": (len(dangling) == 0 and len(arc_float) == 0 and len(arc_pierce) == 0 and len(bad_texts) == 0),
     }

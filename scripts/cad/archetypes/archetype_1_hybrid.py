@@ -32,7 +32,7 @@ from cad_kernel import (
     rect_poly, stadium_poly, trim_horizontal_in_poly, trim_vertical_in_poly,
 )
 from template_blocks import (
-    place_balanced_rudder_solepiece, place_continuity_symbol,
+    place_balanced_rudder_solepiece, place_camber_mark, place_continuity_symbol,
     place_exact_template_detail, place_flanged_bracket,
     place_insert_butt_weld_1to20, place_plate_seam_mark,
     place_profile_section, place_propeller_4blade, place_sheer_deck_weld_1to3,
@@ -201,6 +201,20 @@ def build_midship_section(
         ys = [y1 + (y2 - y1) * i / 20 for i in range(21)]
         return make_polygon([(y, zdeck(y)) for y in ys] + [(y, zdeck(y) - T_VIS) for y in reversed(ys)])
 
+    def deck_beam_band(y1: float, y2: float, h_mm: float) -> Polygon:
+        """真实随梁拱贴合的横梁腹板带（与甲板底面 0.000 mm 严丝贴合，彻底消除楔形缝隙）。"""
+        ys = [y1 + (y2 - y1) * i / 16 for i in range(17)]
+        return make_polygon([(y, zdeck(y) - T_VIS) for y in ys] + [(y, zdeck(y) - T_VIS - h_mm) for y in reversed(ys)])
+
+    def hull_cavity_poly() -> Polygon:
+        """全半船内部净空闭合多边形（用于精确裁剪机舱实肋板/支柱肘板等，0 悬空 0 越界）。"""
+        Ri = BILGE_R - T_VIS
+        ys_top = [HALF - T_VIS - (HALF - T_VIS) * i / 20 for i in range(21)]
+        pts = [(0.0, T_VIS), (HALF - BILGE_R, T_VIS)] + \
+              arc_pts(HALF - BILGE_R, BILGE_R, Ri, -90.0, 0.0, 12)[1:] + \
+              [(y, zdeck(y) - T_VIS) for y in ys_top]
+        return make_polygon(pts)
+
     def wing_cavity_poly() -> Polygon:
         """舷舱内部净空封闭多边形（用于精确裁剪撑材/纵桁/肘板，0.000 mm 贴死外板与内舷）。"""
         Ri = BILGE_R - T_VIS
@@ -210,9 +224,45 @@ def build_midship_section(
                (INNER_Y + T_VIS, zdeck(INNER_Y + T_VIS) - T_VIS)]
         return make_polygon(pts)
 
+    def place_camber_bracket(tf: Transform, u0: float, sx: int, lu: float, lv: float,
+                             z_under_fn, snip: float = 20.0, flange: float = 22.0, r_hole: float = 20.0):
+        """贴合拱形甲板/拱形横梁下缘的折边肘板（顶边精确跟踪 z_under_fn(y)，0.000 mm 闭合无楔缝）。"""
+        u1 = u0 + sx * lu
+        z0 = z_under_fn(u0)
+        z1 = z_under_fn(u1)
+        pts = [
+            (u0 + sx * snip, z_under_fn(u0 + sx * snip)),
+            (u1, z1),
+            (u1, z1 - snip),
+            (u0 + sx * snip, z0 - lv),
+            (u0, z0 - lv),
+            (u0, z0 - snip),
+        ]
+        if r_hole > 1.0:
+            arc_c = arc_pts(u0, z0, r_hole, 0.0, 360.0, 16)
+            hole = make_polygon(arc_c)
+            p_raw = make_polygon(pts).difference(hole)
+        else:
+            p_raw = make_polygon(pts)
+        cv.emit_polygon(tf, p_raw, layer="细实线")
+        # 折边线（内偏移 flange，Shapely 精确裁剪在肘板域内）
+        p_a, p_b = (u1, z1 - snip), (u0 + sx * snip, z0 - lv)
+        dx, dy = p_b[0] - p_a[0], p_b[1] - p_a[1]
+        dl = max(1e-6, math.hypot(dx, dy))
+        nx, ny = -dy / dl, dx / dl
+        # 向肘板角点 (u0, z0) 方向偏移
+        if (u0 - p_a[0]) * nx + (z0 - p_a[1]) * ny < 0:
+            nx, ny = -nx, -ny
+        fa = (p_a[0] + nx * flange - dx * 0.2, p_a[1] + ny * flange - dy * 0.2)
+        fb = (p_b[0] + nx * flange + dx * 0.2, p_b[1] + ny * flange + dy * 0.2)
+        for sa, sb in clip_segment_to_poly(fa, fb, p_raw):
+            cv.line(tf.pt(*sa), tf.pt(*sb), layer="细实线")
+
     SHELL_POLY = shell_strip_poly()
+    HULL_CAV = hull_cavity_poly()
     WING_CAV = wing_cavity_poly()
     IB_POLY = rect_poly(0.0, HDB - T_VIS, INNER_Y, HDB)
+    WING_IB_POLY = rect_poly(INNER_Y + T_VIS, HDB - T_VIS, HALF, HDB).intersection(WING_CAV)
     IH_CARGO = make_polygon([
         (INNER_Y, HDB - T_VIS), (INNER_Y + T_VIS, HDB - T_VIS),
         (INNER_Y + T_VIS, zdeck(INNER_Y + T_VIS)), (INNER_Y, zdeck(INNER_Y)),
@@ -240,17 +290,8 @@ def build_midship_section(
             cv.arrow((ax2, ty - 1.5), (ax1, ty - 1.5), length=1.5, layer="标注")
 
     def draw_camber_mark(tf: Transform):
-        # 甲板梁拱延长弦线 + CL 半圆弧 R200（精确贴于 CL 处）
-        z_e = zdeck(INNER_Y)
-        z_cl = zdeck(0.0)
-        cv.line(tf.pt(INNER_Y, z_e), tf.pt(0.0, z_cl), layer="细实线")
-        cv.line(tf.pt(INNER_Y, z_e), tf.pt(-180.0, z_e), layer="细实线")
-        r_arc = tf.len_p(200.0)
-        c_cl = tf.pt(0.0, z_e)
-        a0, a1 = (0.0, 180.0) if tf.flip_x > 0 else (0.0, 180.0)
-        cv.arc(c_cl, r_arc, a0, a1, layer="细实线")
-        px, py = tf.pt(320.0, z_cl + 220.0)
-        cv.text(px, py, f"R{int(CAMBER)}", h=1.85, align=("left" if tf.flip_x > 0 else "right"))
+        # 1:1 复刻原院梁拱作图法（z=D 红色中心线 + R200 半圆弧 + 抛物线细双点切于顶点 + 45° 半径引注）
+        place_camber_mark(cv, tf, INNER_Y, HALF, D, CAMBER, label_inward=True)
 
     def draw_coaming_unit(tf: Transform, has_stay: bool):
         z0 = zdeck(INNER_Y)
@@ -289,6 +330,7 @@ def build_midship_section(
     cv.emit_polygon(tf51, SHELL_POLY, layer="粗实线")
     cv.emit_polygon(tf51, deck_band_poly(INNER_Y, HALF), layer="粗实线")
     cv.emit_polygon(tf51, IB_POLY, layer="粗实线")
+    cv.emit_polygon(tf51, WING_IB_POLY, layer="粗实线")
     cv.emit_polygon(tf51, IH_FULL, layer="粗实线")
     draw_coaming_unit(tf51, has_stay=False)
     draw_camber_mark(tf51)
@@ -298,24 +340,25 @@ def build_midship_section(
     # 中桁材 + 旁桁材 (y=0, 1850) 闭合双线板带
     cv.emit_polygon(tf51, rect_poly(0.0, T_VIS, T_VIS, HDB - T_VIS), layer="粗实线")
     cv.emit_polygon(tf51, rect_poly(1850.0 - 0.5 * T_VIS, T_VIS, 1850.0 + 0.5 * T_VIS, HDB - T_VIS), layer="粗实线")
-    # 组合肋板：船底与内底纵骨 (y = 617, 1233, 2467, 3083) + 两端 C 形托板闭环
+    # 组合肋板：船底纵骨 L110×70×7 & 内底纵骨 L125×80×7 (y = 617, 1233, 2467, 3083)
     for yl in (617.0, 1233.0, 2467.0, 3083.0):
-        place_profile_section(cv, tf51, yl, T_VIS, kind="L", h_mm=125.0, b_mm=80.0, tw_mm=18.0, tf_mm=18.0)
-        place_profile_section(cv, tf51, yl, HDB - T_VIS, kind="L", h_mm=110.0, b_mm=70.0, tw_mm=16.0, tf_mm=16.0, angle_deg=180.0, mirror=True)
+        place_profile_section(cv, tf51, yl, T_VIS, kind="L", h_mm=110.0, b_mm=70.0, tw_mm=16.0, tf_mm=16.0)
+        place_profile_section(cv, tf51, yl, HDB - T_VIS, kind="L", h_mm=125.0, b_mm=80.0, tw_mm=18.0, tf_mm=18.0, angle_deg=180.0, mirror=True)
     # 舷侧纵桁 BL+3100（闭合双线带裁剪于 WING_CAV）
     str_band = rect_poly(INNER_Y + T_VIS, Z_STR - 110.0, HALF - T_VIS, Z_STR + 110.0).intersection(WING_CAV)
     cv.emit_polygon(tf51, str_band, layer="细实线")
-    # 普通肋骨/内舷肋骨/甲板普通横梁内缘（闭合条）
-    cv.emit_polygon(tf51, rect_poly(HALF - T_VIS - 125.0, BILGE_R, HALF - T_VIS, D - T_VIS), layer="细实线")
-    cv.emit_polygon(tf51, rect_poly(INNER_Y + T_VIS, HDB, INNER_Y + T_VIS + 125.0, zdeck(INNER_Y) - T_VIS), layer="细实线")
-    cv.emit_polygon(tf51, rect_poly(INNER_Y + T_VIS + 125.0, zdeck(HALF) - 180.0, HALF - T_VIS - 125.0, zdeck(HALF) - T_VIS), layer="细实线")
-    # 6 处标准带 R20 孔折边肘板（全角隅闭合）
-    place_flanged_bracket(cv, tf51, HALF - T_VIS - 125.0, zdeck(HALF) - 180.0, -1, -1, 180, 180, 20, 22, 20)
-    place_flanged_bracket(cv, tf51, INNER_Y + T_VIS + 125.0, zdeck(HALF) - 180.0, 1, -1, 180, 180, 20, 22, 20)
+    # 普通肋骨/内舷肋骨（稳落于舭内底板 z=HDB 上，绝不悬空垂入舭圆弧！）+ 随梁拱贴合普通横梁
+    cv.emit_polygon(tf51, rect_poly(HALF - T_VIS - 125.0, HDB, HALF - T_VIS, zdeck(HALF - T_VIS) - T_VIS).intersection(WING_CAV), layer="细实线")
+    cv.emit_polygon(tf51, rect_poly(INNER_Y + T_VIS, HDB, INNER_Y + T_VIS + 125.0, zdeck(INNER_Y + T_VIS) - T_VIS).intersection(WING_CAV), layer="细实线")
+    cv.emit_polygon(tf51, deck_beam_band(INNER_Y + T_VIS + 125.0, HALF - T_VIS - 125.0, 150.0), layer="细实线")
+    # 7 处标准带 R20 孔折边肘板（顶部两处精确跟踪拱形横梁下缘，底部两处稳坐于舭内底板 z=HDB）
+    place_camber_bracket(tf51, HALF - T_VIS - 125.0, -1, 180, 180, lambda y: zdeck(y) - T_VIS - 150.0, 20, 22, 20)
+    place_camber_bracket(tf51, INNER_Y + T_VIS + 125.0, 1, 180, 180, lambda y: zdeck(y) - T_VIS - 150.0, 20, 22, 20)
     place_flanged_bracket(cv, tf51, HALF - T_VIS - 125.0, Z_STR + 110.0, -1, 1, 160, 160, 20, 20, 20)
     place_flanged_bracket(cv, tf51, HALF - T_VIS - 125.0, Z_STR - 110.0, -1, -1, 160, 160, 20, 20, 20)
     place_flanged_bracket(cv, tf51, INNER_Y + T_VIS + 125.0, Z_STR + 110.0, 1, 1, 160, 160, 20, 20, 20)
     place_flanged_bracket(cv, tf51, INNER_Y + T_VIS + 125.0, HDB, 1, 1, 200, 200, 20, 22, 20)
+    place_flanged_bracket(cv, tf51, HALF - T_VIS - 125.0, HDB, -1, 1, 200, 200, 20, 22, 20)
     # 10 处连续/间断箭头符号 (lianxi / lianxide da)
     for (u, v, md, ang) in [
         (HALF - 20, 4100, "continuous", 90), (HALF - 20, 2000, "continuous", 90),
@@ -344,13 +387,14 @@ def build_midship_section(
     cv.emit_polygon(tf50, SHELL_POLY, layer="粗实线")
     cv.emit_polygon(tf50, deck_band_poly(INNER_Y, HALF), layer="粗实线")
     cv.emit_polygon(tf50, IB_POLY, layer="粗实线")
+    cv.emit_polygon(tf50, WING_IB_POLY, layer="粗实线")
     cv.emit_polygon(tf50, IH_FULL, layer="粗实线")
     draw_coaming_unit(tf50, has_stay=True)
     draw_camber_mark(tf50)
     draw_common_axes_and_title(tf50, "#50", "与 #53 等强框架相似", 1, D + COAM_H)
     draw_shell_seam_marks_and_t(tf50)
 
-    # 双层底实肋板：Shapely boolean_plate 挖出 3 个跑道形人孔 380×500 + 同心加强扁钢环！
+    # 双层底实肋板：Shapely boolean_plate 挖出 2 个跑道形人孔 380×500 + 同心加强扁钢环！
     floor_outer = rect_poly(T_VIS, T_VIS, INNER_Y, HDB - T_VIS)
     manhole_xs = (925.0, 2775.0)
     holes = [stadium_poly(xm, 0.5 * HDB, HOLE_B, HOLE_H) for xm in manhole_xs]
@@ -359,32 +403,32 @@ def build_midship_section(
     # 中桁材 + 旁桁材闭合带
     cv.emit_polygon(tf50, rect_poly(0.0, T_VIS, T_VIS, HDB - T_VIS), layer="粗实线")
     cv.emit_polygon(tf50, rect_poly(1850.0 - 0.5 * T_VIS, T_VIS, 1850.0 + 0.5 * T_VIS, HDB - T_VIS), layer="粗实线")
-    # 加强环 + 十字中心线 + 垂向扁钢加强筋 -10×100 + 纵骨截面
+    # 加强环 + 十字中心线 + 船底纵骨 L110×70×7 & 内底纵骨 L125×80×7
     for xm in manhole_xs:
         cv.emit_polygon(tf50, stadium_poly(xm, 0.5 * HDB, HOLE_B + 44.0, HOLE_H + 44.0), layer="细实线")
         cv.line(tf50.pt(xm - 0.5 * HOLE_B - 90.0, 0.5 * HDB), tf50.pt(xm + 0.5 * HOLE_B + 90.0, 0.5 * HDB), layer="中心线")
         cv.line(tf50.pt(xm, 0.5 * HDB - 0.5 * HOLE_H - 80.0), tf50.pt(xm, 0.5 * HDB + 0.5 * HOLE_H + 80.0), layer="中心线")
     for yl in (617.0, 1233.0, 2467.0, 3083.0):
-        place_profile_section(cv, tf50, yl, T_VIS, kind="L", h_mm=125.0, b_mm=80.0, tw_mm=18.0, tf_mm=18.0)
-        place_profile_section(cv, tf50, yl, HDB - T_VIS, kind="L", h_mm=110.0, b_mm=70.0, tw_mm=16.0, tf_mm=16.0, angle_deg=180.0, mirror=True)
-    # 舷舱强肋骨（275 mm 腹板闭合带）+ 强横梁（225 mm）+ 水平撑材 Φ108×4 + 斜撑 Φ60×4（全部裁剪于 WING_CAV）
-    cv.emit_polygon(tf50, rect_poly(HALF - T_VIS - 275.0, BILGE_R, HALF - T_VIS, D - T_VIS).intersection(WING_CAV), layer="细实线")
-    cv.emit_polygon(tf50, rect_poly(INNER_Y + T_VIS, HDB, INNER_Y + T_VIS + 275.0, zdeck(INNER_Y) - T_VIS).intersection(WING_CAV), layer="细实线")
-    cv.emit_polygon(tf50, rect_poly(INNER_Y + T_VIS + 275.0, zdeck(HALF) - 225.0, HALF - T_VIS - 275.0, zdeck(HALF) - T_VIS).intersection(WING_CAV), layer="细实线")
+        place_profile_section(cv, tf50, yl, T_VIS, kind="L", h_mm=110.0, b_mm=70.0, tw_mm=16.0, tf_mm=16.0)
+        place_profile_section(cv, tf50, yl, HDB - T_VIS, kind="L", h_mm=125.0, b_mm=80.0, tw_mm=18.0, tf_mm=18.0, angle_deg=180.0, mirror=True)
+    # 舷舱强肋骨（275 mm，稳落于舭内底板 z=HDB）+ 随梁拱强横梁（225 mm）+ 水平撑 Φ108×4 + 斜撑 Φ60×4
+    cv.emit_polygon(tf50, rect_poly(HALF - T_VIS - 275.0, HDB, HALF - T_VIS, zdeck(HALF - T_VIS) - T_VIS).intersection(WING_CAV), layer="细实线")
+    cv.emit_polygon(tf50, rect_poly(INNER_Y + T_VIS, HDB, INNER_Y + T_VIS + 275.0, zdeck(INNER_Y + T_VIS) - T_VIS).intersection(WING_CAV), layer="细实线")
+    cv.emit_polygon(tf50, deck_beam_band(INNER_Y + T_VIS + 275.0, HALF - T_VIS - 275.0, 225.0), layer="细实线")
     # 水平撑材 Φ108×4（精确裁剪于左右强肋骨面板间）
     x_w_l, x_w_r = INNER_Y + T_VIS + 275.0, HALF - T_VIS - 275.0
     cv.emit_polygon(tf50, rect_poly(x_w_l, Z_STR - 54.0, x_w_r, Z_STR + 54.0), layer="粗实线")
-    # 斜撑材 Φ60×4（闭合双线带严格止于面板）
-    p_d1, p_d2 = (x_w_l, Z_STR - 280.0), (x_w_r, HDB + 420.0)
-    cv.emit_polygon(tf50, offset_strip_polygon([p_d1, p_d2], 60.0, "left").intersection(rect_poly(x_w_l, HDB, x_w_r, Z_STR)), layer="粗实线")
-    # 8 处 300×300 带 R20 孔折边肘板（全部闭合贴死面板）
-    place_flanged_bracket(cv, tf50, x_w_r, zdeck(HALF) - 225.0, -1, -1, 260, 260, 20, 26, 20)
-    place_flanged_bracket(cv, tf50, x_w_l, zdeck(HALF) - 225.0, 1, -1, 260, 260, 20, 26, 20)
+    # 斜撑材 Φ60×4（起止于肘板外缘以下，绝不撞击水平撑肘板）
+    p_d1, p_d2 = (x_w_l, Z_STR - 310.0), (x_w_r, HDB + 320.0)
+    cv.emit_polygon(tf50, offset_strip_polygon([p_d1, p_d2], 60.0, "left").intersection(rect_poly(x_w_l, HDB, x_w_r, Z_STR - 54.0)), layer="粗实线")
+    # 8 处 300×300 带 R20 孔折边肘板（顶部两处严格贴合拱形强横梁下缘，底部两处稳坐舭内底板）
+    place_camber_bracket(tf50, x_w_r, -1, 260, 260, lambda y: zdeck(y) - T_VIS - 225.0, 20, 26, 20)
+    place_camber_bracket(tf50, x_w_l, 1, 260, 260, lambda y: zdeck(y) - T_VIS - 225.0, 20, 26, 20)
     place_flanged_bracket(cv, tf50, x_w_r, Z_STR + 54.0, -1, 1, 220, 220, 20, 24, 20)
     place_flanged_bracket(cv, tf50, x_w_r, Z_STR - 54.0, -1, -1, 220, 220, 20, 24, 20)
     place_flanged_bracket(cv, tf50, x_w_l, Z_STR + 54.0, 1, 1, 220, 220, 20, 24, 20)
     place_flanged_bracket(cv, tf50, x_w_l, Z_STR - 54.0, 1, -1, 220, 220, 20, 24, 20)
-    place_flanged_bracket(cv, tf50, x_w_l, HDB, 1, 1, 260, 260, 20, 26, 20)
+    place_flanged_bracket(cv, tf50, x_w_l, HDB, 1, 1, 240, 240, 20, 24, 20)
     place_flanged_bracket(cv, tf50, x_w_r, HDB, -1, 1, 240, 240, 20, 24, 20)
     # 12 处连续/间断箭头
     for (u, v, md, ang) in [
@@ -413,10 +457,10 @@ def build_midship_section(
                  labels=["700", "2400", "2030", "1000"], h=1.75)
     cv.dim_chain([tf50.pt(HALF, 0)[1], tf50.pt(HALF, Z_T)[1]],
                  anchor_p=tf50.pt(HALF, 0)[0], offset_p=30.5, horizontal=False,
-                 labels=[f"z_T={Z_T:.1f}"], h=1.75)
-    # 堆叠分式引注
-    cv.leader(tf50.pt(INNER_Y + 200, zdeck(INNER_Y) + 700), (tf50.pt(INNER_Y, D + COAM_H + 350)[0] - 8.0, tf50.pt(INNER_Y, D + COAM_H + 350)[1]),
-              stacked=_split_stacked(PROF_COAM_G), direction=-1, h=1.85)
+                 labels=[f"总高 {Z_T:.0f}"], h=1.75)
+    # 堆叠分式引注（围板扶强材引向右上方纯白区，彻底远离副标题与顶部总高延伸线！）
+    cv.leader(tf50.pt(INNER_Y + 210, zdeck(INNER_Y) + 520), (tf50.pt(INNER_Y + 950, D + COAM_H - 380)[0], tf50.pt(INNER_Y + 950, D + COAM_H - 380)[1]),
+              stacked=_split_stacked(PROF_COAM_G), direction=1, h=1.85)
     cv.leader(tf50.pt(4300, zdeck(4300) - 120), (tf50.pt(2600, zdeck(2600) - 650)[0], tf50.pt(2600, zdeck(2600) - 650)[1]),
               stacked=_split_stacked(PROF_STRONGB), direction=-1, h=1.85)
     cv.leader(tf50.pt(4310, Z_STR), (tf50.pt(2700, Z_STR + 450)[0], tf50.pt(2700, Z_STR + 450)[1]),
@@ -438,35 +482,37 @@ def build_midship_section(
     cv.emit_polygon(tf26, IH_FULL, layer="粗实线")
     draw_coaming_unit(tf26, has_stay=False)
     draw_common_axes_and_title(tf26, "#26", "水密横舱壁 (与 #78 相似)", -1, D + COAM_H - 150.0)
-    # 垂向强桁 (y=1850) + 普通扶强材 (y=617, 1233, 2467, 3083) + 水平桁 (z=1900, 3100, 4100) 全部精确裁剪！
-    bhd_cav = make_polygon([(0, HDB), (INNER_Y, HDB), (INNER_Y, zdeck(INNER_Y) - T_VIS), (0, zdeck(0) - T_VIS)])
+    # 垂向强桁 (y=1850) + 普通扶强材 (y=617, 1233, 2467, 3083) + 水平桁 (z=1900, 3100, 4100) 全部精确裁剪贴合拱形甲板！
+    ys_bhd = [INNER_Y * i / 16 for i in range(17)]
+    bhd_cav = make_polygon([(0.0, HDB), (INNER_Y, HDB)] + [(y, zdeck(y) - T_VIS) for y in reversed(ys_bhd)])
     for yg, tw in ((1850.0, 60.0), (617.0, 25.0), (1233.0, 25.0), (2467.0, 25.0), (3083.0, 25.0)):
-        for z0, z1 in trim_vertical_in_poly(yg, bhd_cav):
-            cv.emit_polygon(tf26, rect_poly(yg - 0.5 * tw, z0, yg + 0.5 * tw, z1), layer=("粗实线" if tw > 40 else "细实线"))
+        st_poly = rect_poly(yg - 0.5 * tw, HDB, yg + 0.5 * tw, D + CAMBER + 50.0).intersection(bhd_cav)
+        cv.emit_polygon(tf26, st_poly, layer=("粗实线" if tw > 40 else "细实线"))
     for zh in (1900.0, 3100.0, 4100.0):
         for x0, x1 in trim_horizontal_in_poly(zh, bhd_cav):
             cv.line(tf26.pt(x0, zh), tf26.pt(x1, zh), layer="细实线")
         for x0, x1 in trim_horizontal_in_poly(zh, WING_CAV):
             cv.line(tf26.pt(x0, zh), tf26.pt(x1, zh), layer="细实线")
     for yl in (617.0, 1233.0, 2467.0, 3083.0):
-        place_profile_section(cv, tf26, yl, T_VIS, kind="L", h_mm=125.0, b_mm=80.0, tw_mm=18.0, tf_mm=18.0)
-        place_profile_section(cv, tf26, yl, HDB - T_VIS, kind="L", h_mm=110.0, b_mm=70.0, tw_mm=16.0, tf_mm=16.0, angle_deg=180.0, mirror=True)
-    # 左侧竖向扶强材/桁材标高链 + 底部纵骨间距链 + A-A / B-B 剖切符号
+        place_profile_section(cv, tf26, yl, T_VIS, kind="L", h_mm=110.0, b_mm=70.0, tw_mm=16.0, tf_mm=16.0)
+        place_profile_section(cv, tf26, yl, HDB - T_VIS, kind="L", h_mm=125.0, b_mm=80.0, tw_mm=18.0, tf_mm=18.0, angle_deg=180.0, mirror=True)
+    # 左侧竖向扶强材/桁材标高链 + 底部纵骨间距链 + A-A / B-B 剖切符号（彻底避开甲板板带与扶强材）
     cv.dim_chain([tf26.pt(HALF, z)[1] for z in (0, HDB, 1900, 3100, 4100, D)],
                  anchor_p=tf26.pt(HALF, 0)[0], offset_p=-7.2, horizontal=False,
                  labels=["700", "1200", "1200", "1000", "1030"], h=1.65)
     cv.dim_chain([tf26.pt(y, 0)[0] for y in (0, 1850, 3700, 4920)],
                  anchor_p=tf26.pt(0, 0)[1], offset_p=-6.5, horizontal=True,
                  labels=["1850", "1850", "1220"], h=1.7)
-    cv.section_cut_mark(tf26.pt(1850, 0), tf26.pt(1850, D), "B", view_dir=(1.0, 0.0))
-    cv.section_cut_mark(tf26.pt(400, 0), tf26.pt(400, HDB), "A", view_dir=(-1.0, 0.0))
+    cv.section_cut_mark(tf26.pt(1850, 0), tf26.pt(1850, zdeck(1850) + 120.0), "B", view_dir=(1.0, 0.0))
+    cv.section_cut_mark(tf26.pt(925, 0), tf26.pt(925, HDB + 140.0), "A", view_dir=(1.0, 0.0))
 
-    # 独立窄条 B-B 水密舱壁立面侧剖（x_p=49.0，y_bl=36.0）
+    # 独立窄条 B-B 水密舱壁立面侧剖（x_p=49.0，y_bl=36.0；横桁左右贴壁对接，零交叉叠盒）
     tfBB = Transform(49.0, 36.0, SCALE, flip_x=1.0, flip_y=1.0)
-    cv.emit_polygon(tfBB, rect_poly(-25.0, 0.0, 25.0, D), layer="粗实线")
+    cv.emit_polygon(tfBB, rect_poly(-25.0, T_VIS, 25.0, D - T_VIS), layer="粗实线")
     cv.emit_polygon(tfBB, rect_poly(-380.0, D - T_VIS, 380.0, D), layer="粗实线")
     cv.emit_polygon(tfBB, rect_poly(-380.0, 0.0, 380.0, T_VIS), layer="粗实线")
-    cv.emit_polygon(tfBB, rect_poly(-320.0, Z_STR - 40.0, 320.0, Z_STR + 40.0), layer="粗实线")
+    cv.emit_polygon(tfBB, rect_poly(-320.0, Z_STR - 40.0, -25.0, Z_STR + 40.0), layer="粗实线")
+    cv.emit_polygon(tfBB, rect_poly(25.0, Z_STR - 40.0, 320.0, Z_STR + 40.0), layer="粗实线")
     for sgn in (-1, 1):
         place_flanged_bracket(cv, tfBB, sgn * 25.0, D - T_VIS, sgn, -1, 240, 240, 20, 22, 20)
         place_flanged_bracket(cv, tfBB, sgn * 25.0, Z_STR + 40.0, sgn, 1, 180, 180, 20, 20, 20)
@@ -488,36 +534,40 @@ def build_midship_section(
     # 标题置于两层甲板室右侧纯白净空，绝不与 #50 碰撞
     cv.text(*tf14.pt(4000.0, D + 3800.0), "#14", h=4.0, align="bc")
     cv.text(*tf14.pt(4000.0, D + 3400.0), "机舱及甲板室横剖面", h=2.0, align="bc")
-    # 单底实肋板 h=700 + 中内龙骨 FB150×10 + 主机基座 y=2450 h=800
-    cv.emit_polygon(tf14, rect_poly(0.0, HDB - T_VIS, HALF - BILGE_R, HDB), layer="粗实线")
+    # 单底实肋板面板 h=700（Shapely 精确裁剪至外板内缘并避让主机基座，0 悬空 0 穿插！）+ 中内龙骨 + 主机基座 y=2450 h=800
+    er_seat = rect_poly(2200.0, T_VIS, 2700.0, 800.0)
+    er_floor_bar = rect_poly(T_VIS, HDB - T_VIS, HALF, HDB).intersection(HULL_CAV).difference(er_seat)
+    cv.emit_polygon(tf14, er_floor_bar, layer="粗实线")
     cv.emit_polygon(tf14, rect_poly(0.0, T_VIS, T_VIS, HDB - T_VIS), layer="粗实线")
-    cv.emit_polygon(tf14, rect_poly(2200.0, T_VIS, 2700.0, 800.0), layer="粗实线")
-    # 机舱支柱 Φ168×7 (y=2450) + 上下折边肘板
-    z_er_top = zdeck(2450.0) - T_VIS
-    cv.emit_polygon(tf14, rect_poly(2450.0 - 84.0, 800.0, 2450.0 + 84.0, z_er_top), layer="粗实线")
+    cv.emit_polygon(tf14, er_seat, layer="粗实线")
+    # 机舱支柱 Φ168×7 (y=2450，顶面随拱形甲板贴死) + 上下折边肘板（顶部贴合拱形甲板，零楔缝）
+    er_pillar = rect_poly(2450.0 - 84.0, 800.0, 2450.0 + 84.0, D + CAMBER).intersection(HULL_CAV)
+    cv.emit_polygon(tf14, er_pillar, layer="粗实线")
     for sgn in (-1, 1):
-        place_flanged_bracket(cv, tf14, 2450.0 + sgn * 84.0, 800.0, sgn, 1, 240, 240, 20, 22, 20)
-        place_flanged_bracket(cv, tf14, 2450.0 + sgn * 84.0, z_er_top, sgn, -1, 240, 240, 20, 22, 20)
-    # 舷侧强肋骨与甲板横梁角隅肘板
-    place_flanged_bracket(cv, tf14, HALF - T_VIS, zdeck(HALF) - T_VIS, -1, -1, 260, 260, 20, 24, 20)
+        place_flanged_bracket(cv, tf14, 2450.0 + sgn * 84.0, 800.0, sgn, 1, 220, 220, 20, 22, 20)
+        place_camber_bracket(tf14, 2450.0 + sgn * 84.0, sgn, 240, 240, lambda y: zdeck(y) - T_VIS, 20, 22, 20)
+    # 舷侧强肋骨与甲板横梁角隅肘板（顶部精确跟踪拱形甲板，底部稳坐于实肋板面板 z=HDB）
+    place_camber_bracket(tf14, HALF - T_VIS, -1, 260, 260, lambda y: zdeck(y) - T_VIS, 20, 24, 20)
     place_flanged_bracket(cv, tf14, HALF - T_VIS, HDB, -1, 1, 240, 240, 20, 22, 20)
-    # 两层甲板室（一层 y=0..3200 h=2150，二层 y=0..2500 h=2450）
+    # 两层甲板室（一层底边精确随拱形主甲板 zdeck(y) 焊实，0 悬空楔缝！二层立柱避开文字！）
     z_d0 = zdeck(0.0)
     z_t1 = z_d0 + 2150.0
     z_t2 = z_t1 + 2450.0
-    cv.emit_polygon(tf14, rect_poly(0.0, z_d0, 3200.0, z_t1), layer="粗实线")
+    ys_dh1 = [3200.0 * i / 16 for i in range(17)]
+    dh1_poly = make_polygon([(y, zdeck(y)) for y in ys_dh1] + [(3200.0, z_t1), (0.0, z_t1)])
+    cv.emit_polygon(tf14, dh1_poly, layer="粗实线")
     cv.emit_polygon(tf14, rect_poly(0.0, z_t1, 2500.0, z_t2), layer="粗实线")
     for yr in (1200.0, 2400.0):
-        cv.line(tf14.pt(yr, z_d0), tf14.pt(yr, z_t1), layer="细实线")
+        cv.line(tf14.pt(yr, zdeck(yr)), tf14.pt(yr, z_t1), layer="细实线")
     cv.line(tf14.pt(1250.0, z_t1), tf14.pt(1250.0, z_t2), layer="细实线")
-    cv.compartment_label(*tf14.pt(1600.0, 0.5 * (z_d0 + z_t1)), "一层居住舱室", h=2.0, underline=True)
-    cv.compartment_label(*tf14.pt(1250.0, 0.5 * (z_t1 + z_t2)), "二层驾驶室", h=2.0, underline=True)
+    cv.compartment_label(*tf14.pt(1800.0, 0.5 * (z_d0 + z_t1)), "一层居住舱室", h=2.0, underline=True)
+    cv.compartment_label(*tf14.pt(1875.0, 0.5 * (z_t1 + z_t2)), "二层驾驶室", h=2.0, underline=True)
     cv.dim_chain([tf14.pt(HALF, z)[1] for z in (0, HDB, D, z_t1, z_t2)],
                  anchor_p=tf14.pt(HALF, 0)[0], offset_p=6.5, horizontal=False,
                  labels=["700", "4430", "2150", "2450"], h=1.65)
     cv.leader(tf14.pt(2450 + 84, 2900), (tf14.pt(3300, 3200)[0], tf14.pt(3300, 3200)[1]),
               text=f"支柱 {PROF_PILLAR}", direction=1, h=1.85)
-    cv.leader(tf14.pt(2450, 800), (tf14.pt(3300, 1250)[0], tf14.pt(3300, 1250)[1]),
+    cv.leader(tf14.pt(2700, 480), (tf14.pt(3400, 1250)[0], tf14.pt(3400, 1250)[1]),
               text="主机基座 h=800", direction=1, h=1.85)
     cv.leader(tf14.pt(1400, zdeck(1400) - 50), (tf14.pt(3500, 4450)[0], tf14.pt(3500, 4450)[1]),
               text=f"横梁 {PROF_ER_BEAM}", direction=1, h=1.8)
@@ -652,13 +702,15 @@ def build_basic_structure(
     # 视图 1：中纵剖面图（BL yp=418）
     # =========================================================================
     cv.emit_polygon(tf_s, HULL_SIDE, layer="粗实线")
-    # 首尾舷墙闭合多边形
+    # 首尾舷墙闭合多边形（尾舷墙经 Shapely 布尔减一层甲板室，绝不穿切舱室内部！）
+    dh_data = hull["deckhouse_side_closed_mm"]
+    t1_poly = make_polygon([(float(x), float(z)) for x, z in dh_data["tier1_polygon"]])
+    t2_poly = make_polygon([(float(x), float(z)) for x, z in dh_data["tier2_polygon"]])
     fore_bul = make_polygon([(float(x), float(z)) for x, z in hull["side_fore_bulwark_closed_mm"]])
     cv.emit_polygon(tf_s, fore_bul, layer="粗实线")
     aft_bul_top = [(float(x), float(z)) for x, z in hull["side_aft_bulwark_top_mm"]]
-    # 尾舷墙闭合框（精准贴死尾甲板）
     aft_deck_seg = [(float(x), float(z)) for x, z in DECK_PTS if x <= 12000.5]
-    aft_bul_poly = make_polygon(aft_bul_top + list(reversed(aft_deck_seg)))
+    aft_bul_poly = make_polygon(aft_bul_top + list(reversed(aft_deck_seg))).difference(t1_poly)
     cv.emit_polygon(tf_s, aft_bul_poly, layer="粗实线")
 
     # 1) 提纯洁净块 B01 四叶斜桨 + B02 圆角平衡舵/舵杆筒/同心圆弧闭环底踵（Shapely 防穿底！）
@@ -672,18 +724,34 @@ def build_basic_structure(
         stock_dia_mm=110.0, draw_aperture=False,
     )
 
-    # 2) 光滑船底实肋板包络带（彻底取代锯齿斜刻度！按实船龙骨精确偏移 + Shapely 裁剪！）
+    # 2) 先构造首柱全高双线结构带 stem_band（从首尖舱实肋板 z=620 直通首甲板，水平等厚 380 mm，绝不探出基线！）
+    z_fp_fl = 620.0
+    z_st_max = max(p[1] for p in hull["side_hull_closed_mm"] if p[0] >= FR[94])
+    stem_outer: List[Pt] = []
+    for z_sample in [z_fp_fl, 900.0, 1400.0, 2200.0, 3100.0, 4000.0, 4900.0, z_st_max - 15.0, z_st_max]:
+        hs = trim_horizontal_in_poly(z_sample, HULL_SIDE, FR[90], 58000.0)
+        if hs:
+            stem_outer.append((hs[-1][1], z_sample))
+    stem_band = None
+    if len(stem_outer) >= 2:
+        stem_inner = [(sx - 380.0, sz) for sx, sz in reversed(stem_outer)]
+        stem_band = make_polygon(stem_outer + stem_inner).intersection(HULL_SIDE)
+        cv.emit_polygon(tf_s, stem_band, layer="粗实线")
+        for zh in (1400.0, 2300.0, 3200.0, 4100.0, 5000.0):
+            for x0, x1 in trim_horizontal_in_poly(zh, stem_band):
+                cv.line(tf_s.pt(x0, zh), tf_s.pt(x1, zh), layer="粗实线")
+    HULL_NO_STEM = HULL_SIDE.difference(stem_band) if stem_band is not None else HULL_SIDE
+
+    # 3) 光滑船底实肋板包络带（彻底删除原锯齿短横杠！首尖舱平齐 z=620 并精准收口至首柱内缘！）
     def h_floor_side(x: float) -> float:
         if x < FR[4]:
             return 420.0
-        if x <= FR[24]:
-            return HDB
         if x <= FR[78]:
             return HDB
         return 620.0
 
-    # 尾部 & 机舱 (Fr -5..24) 光滑肋板顶曲线（避开 Fr4..7 燃油舱内部）
-    for fr_a, fr_b in ((-5, 4), (7, 24), (78, 95)):
+    # 尾部 Fr -5..4 & 机舱 Fr 7..24 光滑肋板顶曲线（无锯齿短桩！）
+    for fr_a, fr_b in ((-5, 4), (7, 24)):
         top_curve = []
         for fr in range(fr_a, fr_b + 1):
             x = FR[fr]
@@ -693,13 +761,27 @@ def build_basic_structure(
             zb, zt = spans[0]
             zf = min(zb + h_floor_side(x), zt - 250.0)
             top_curve.append((x, zf))
-            # 垂向实肋板线（严格止于船底外板与肋板顶线，0 断线 0 穿底）
-            is_s = fr in (4, 14, 24, 78, 86) or (fr >= 78 and fr % 3 == 0)
+            is_s = fr in (4, 14, 24)
             cv.line(tf_s.pt(x, zb), tf_s.pt(x, zf), layer=("粗单点" if is_s else "细实线"))
-            if fr < fr_b:
-                cv.line(tf_s.pt(x, zf), tf_s.pt(x + 85.0, zf), layer="粗实线")
         if len(top_curve) >= 2:
             cv.polyline(tf_s.pts(top_curve), layer="粗实线", close=False)
+
+    # 首部空舱+艏尖舱 Fr 78..首柱外缘 平齐实肋板顶线 z=620（0.000 mm 严丝交汇首柱底端，无翘角！）
+    fp_spans = trim_horizontal_in_poly(z_fp_fl, HULL_SIDE, FR[78] + 18.0, 58000.0)
+    if fp_spans:
+        x_fp_end = fp_spans[-1][1]
+        cv.line(tf_s.pt(FR[78] + 18.0, z_fp_fl), tf_s.pt(x_fp_end, z_fp_fl), layer="粗实线")
+        for fr in range(79, 98):
+            x = FR[fr]
+            if x >= x_fp_end - 80.0:
+                break
+            spans = trim_vertical_in_poly(x, HULL_SIDE)
+            if not spans:
+                continue
+            zb = spans[0][0]
+            if zb < z_fp_fl - 20.0:
+                is_s = (fr == 86) or (fr % 3 == 0)
+                cv.line(tf_s.pt(x, zb), tf_s.pt(x, z_fp_fl), layer=("粗单点" if is_s else "细实线"))
 
     # 货舱双层底内底板 (Fr 24..78, z = HDB) + 逐肋组合/实肋板（严格裁剪在船底-内底之间）
     cv.emit_polygon(tf_s, rect_poly(FR[24], HDB - 35.0, FR[78], HDB), layer="粗实线")
@@ -709,112 +791,138 @@ def build_basic_structure(
         ly = "粗单点" if fr in strong_cargo_frs else "细实线"
         cv.line(tf_s.pt(x, zb), tf_s.pt(x, HDB - 35.0), layer=ly)
 
-    # 3) 首柱全高双线结构带 + 5 道胸肋板（严格取外轮廓最右边界即真实前倾首柱，从首踵直通首甲板！）
-    z_st_max = max(p[1] for p in hull["side_hull_closed_mm"] if p[0] >= FR[94])
-    stem_pts: List[Pt] = []
-    for z_sample in [0.0, 200.0, 500.0, 900.0, 1400.0, 2200.0, 3100.0, 4000.0, 4900.0, z_st_max - 20.0]:
-        hs = trim_horizontal_in_poly(z_sample, HULL_SIDE, FR[92], 58000.0)
-        if hs:
-            stem_pts.append((hs[-1][1], z_sample))
-    if len(stem_pts) >= 2:
-        inner_st = []
-        for i, (sx, sz) in enumerate(stem_pts):
-            dx = stem_pts[min(len(stem_pts) - 1, i + 1)][0] - stem_pts[max(0, i - 1)][0]
-            dz = stem_pts[min(len(stem_pts) - 1, i + 1)][1] - stem_pts[max(0, i - 1)][1]
-            dl = max(1e-6, math.hypot(dx, dz))
-            nx, nz = -dz / dl, dx / dl
-            if nx > 0:
-                nx, nz = -nx, -nz
-            inner_st.append((sx + nx * 360.0, sz + nz * 360.0))
-        stem_band = make_polygon(stem_pts + list(reversed(inner_st))).intersection(HULL_SIDE)
-        cv.emit_polygon(tf_s, stem_band, layer="粗实线")
-        for zh in (1400.0, 2300.0, 3200.0, 4100.0, 5000.0):
-            for x0, x1 in trim_horizontal_in_poly(zh, stem_band):
-                cv.line(tf_s.pt(x0, zh), tf_s.pt(x1, zh), layer="粗实线")
-
-    # 4) 燃油舱 Fr4..7 封闭区（洁净无杂线）+ 主机基座 Fr6..20 (h=800) + Fr14 支柱 Φ168×7
+    # 4) 燃油舱 Fr4..7 封闭区（洁净无杂线）+ 主机基座 Fr7..24（起于燃油舱壁、止于机舱前舱壁，0 悬空！）+ Fr14 支柱 Φ168×7
     xf1, xf2 = FR[4], FR[7]
     z_ft_top = z_keel(xf1) + HDB
     fuel_box = rect_poly(xf1, 0.0, xf2, z_ft_top).intersection(HULL_SIDE)
     cv.emit_polygon(tf_s, fuel_box, layer="粗实线")
-    # 主机基座顶线 Fr6..20 沿龙骨 +800
-    seat_pts = [(FR[fr], z_keel(FR[fr]) + 800.0) for fr in range(6, 21)]
+    # 主机基座顶线 Fr7..24（两端严丝封口至 Fr7 燃油舱壁与 Fr24 舱壁面板，绝不悬空！）
+    seat_pts = [(FR[fr], z_keel(FR[fr]) + 800.0) for fr in range(7, 24)] + [(FR[24] - 18.0, z_keel(FR[24] - 18.0) + 800.0)]
     cv.polyline(tf_s.pts(seat_pts), layer="粗双点", close=False)
-    # 机舱支柱 Fr14（闭合双线管 + 上下折边肘板）
+    cv.line(tf_s.pt(FR[7], z_keel(FR[7]) + HDB), tf_s.pt(FR[7], z_keel(FR[7]) + 800.0), layer="粗双点")
+    # 机舱支柱 Fr14（闭合双线管，底部精确落于主机基座顶线，肘板经 Shapely 裁剪在机舱净空内！）
     x14 = FR[14]
     sp14 = trim_vertical_in_poly(x14, HULL_SIDE)[0]
-    zp1, zp2 = sp14[0] + HDB, sp14[1] - 120.0
+    zp1, zp2 = sp14[0] + 800.0, sp14[1] - 160.0
     cv.emit_polygon(tf_s, rect_poly(x14 - 84.0, zp1, x14 + 84.0, zp2), layer="粗实线")
+    er_floor_poly = make_polygon([(FR[fr], z_keel(FR[fr]) + HDB) for fr in range(7, 25)] +
+                                 [(FR[24], 0.0), (FR[7], 0.0)])
+    er_clean_cav = HULL_SIDE.difference(er_floor_poly)
     for sgn in (-1, 1):
-        place_flanged_bracket(cv, tf_s, x14 + sgn * 84.0, zp1, sgn, 1, 280, 280, 20, 22, 0.0)
-        place_flanged_bracket(cv, tf_s, x14 + sgn * 84.0, zp2, sgn, -1, 280, 280, 20, 22, 0.0)
+        # 底部肘板坐于主机基座水平局部垫座/斜顶之上，并严格裁剪在实肋板顶面以上
+        b_bot = make_polygon([
+            (x14 + sgn * 84.0, zp1), (x14 + sgn * 320.0, z_keel(x14 + sgn * 320.0) + 800.0),
+            (x14 + sgn * 84.0, zp1 + 260.0),
+        ]).intersection(er_clean_cav)
+        cv.emit_polygon(tf_s, b_bot, layer="细实线")
+        place_flanged_bracket(cv, tf_s, x14 + sgn * 84.0, zp2, sgn, -1, 260, 260, 20, 22, 0.0)
     cv.text(*tf_s.pt(x14 + 260.0, 0.5 * (zp1 + zp2)), "Φ168×7", h=2.0, align="ml")
 
-    # 5) 9 道水密横舱壁 + Fr46 制荡舱壁（全部 Shapely 精确裁剪在船底-甲板之间 + 水平扶强材 + 顶底肘板）
+    # 5) 9 道水密横舱壁 + Fr46 制荡舱壁（顶部肘板按有/无纵桁精确落位，绝不悬空！）
     for fr in watertight_frs:
         x = FR[fr]
         spans = trim_vertical_in_poly(x, HULL_SIDE)
         if not spans:
             continue
         zb, zt = spans[0]
-        # 舱壁主板带 + 扶强材带（闭合双线）
         bhd_strip = rect_poly(x - 18.0, zb, x + 18.0, zt).intersection(HULL_SIDE)
         cv.emit_polygon(tf_s, bhd_strip, layer="粗实线")
         st_strip = rect_poly(x + 18.0, zb, x + 150.0, zt).intersection(HULL_SIDE)
         cv.emit_polygon(tf_s, st_strip, layer="细实线")
-        # 水平扶强材小横筋
         z_lo = max(zb + 450.0, HDB + 150.0 if 24 <= fr <= 78 else zb + 500.0)
         for k in range(1, 5):
             zh = z_lo + (zt - z_lo) * k / 5.0
             cv.line(tf_s.pt(x + 18.0, zh), tf_s.pt(x + 150.0, zh), layer="细实线")
-        # 顶底折边三角形肘板（仅在净空间足够处设置）
-        if fr not in (26, 78):
-            place_flanged_bracket(cv, tf_s, x + 150.0, zt - 160.0, 1, -1, 300, 300, 20, 22, 0.0)
-            place_flanged_bracket(cv, tf_s, x - 18.0, zt - 160.0, -1, -1, 300, 300, 20, 22, 0.0)
+        # 顶肘板：Fr4/Fr86 贴于纵桁下缘 (zt-160)；货舱横舱壁 Fr38/54/66 无中纵桁，直接贴死甲板板下缘 zt！
+        if fr in (4, 86):
+            place_flanged_bracket(cv, tf_s, x + 150.0, zt - 160.0, 1, -1, 280, 280, 20, 22, 0.0)
+            place_flanged_bracket(cv, tf_s, x - 18.0, zt - 160.0, -1, -1, 280, 280, 20, 22, 0.0)
+        elif fr in (38, 54, 66):
+            place_flanged_bracket(cv, tf_s, x + 150.0, zt, 1, -1, 280, 280, 20, 22, 0.0)
+            place_flanged_bracket(cv, tf_s, x - 18.0, zt, -1, -1, 280, 280, 20, 22, 0.0)
+        elif fr == 24:
+            place_flanged_bracket(cv, tf_s, x - 18.0, zt - 160.0, -1, -1, 260, 260, 20, 22, 0.0)
+            place_flanged_bracket(cv, tf_s, x + 150.0, zt, 1, -1, 240, 240, 20, 22, 0.0)
     # Fr46 制荡舱壁（粗双点）
     sp46 = trim_vertical_in_poly(FR[46], HULL_SIDE)[0]
     cv.line(tf_s.pt(FR[46], HDB), tf_s.pt(FR[46], sp46[1]), layer="粗双点")
 
-    # 6) 舷侧纵桁投影 BL+3100（Fr24..86 粗双点，精确裁剪在船体内）
-    for x0, x1 in trim_horizontal_in_poly(3100.0, HULL_SIDE, FR[24], FR[86]):
+    # 6) 舷侧纵桁投影 BL+3100（精准对接舱壁面板 FR[24]+18 至 FR[86]-18）
+    for x0, x1 in trim_horizontal_in_poly(3100.0, HULL_SIDE, FR[24] + 18.0, FR[86] - 18.0):
         cv.line(tf_s.pt(x0, 3100.0), tf_s.pt(x1, 3100.0), layer="粗双点")
 
-    # 7) 货舱口纵围板 (Fr26..78, h=1000) + 每 3 肋垂向强桁
-    sp26 = trim_vertical_in_poly(FR[26], HULL_SIDE)[0]
-    sp78 = trim_vertical_in_poly(FR[78], HULL_SIDE)[0]
-    z_cd = sp26[1]
-    cv.emit_polygon(tf_s, rect_poly(FR[26], z_cd, FR[78], z_cd + COAM_H), layer="粗实线")
-    cv.line(tf_s.pt(FR[26], z_cd + 500.0), tf_s.pt(FR[78], z_cd + 500.0), layer="细实线")
+    # 7) 货舱口纵围板 (Fr26..78, h=1000，底边严格跟随主甲板脊弧曲线，0 缝隙！) + 每 3 肋垂向强桁
+    coam_bot = []
+    for fr in range(26, 79):
+        x = FR[fr]
+        sp = trim_vertical_in_poly(x, HULL_SIDE)
+        if sp:
+            coam_bot.append((x, sp[0][1]))
+    coam_top = [(x, z + COAM_H) for x, z in reversed(coam_bot)]
+    cv.emit_polygon(tf_s, make_polygon(coam_bot + coam_top), layer="粗实线")
+    cv.polyline(tf_s.pts([(x, z + 500.0) for x, z in coam_bot]), layer="细实线", close=False)
     for fr in range(29, 78, 3):
-        cv.line(tf_s.pt(FR[fr], z_cd), tf_s.pt(FR[fr], z_cd + COAM_H), layer="细实线")
+        x = FR[fr]
+        zb_c = trim_vertical_in_poly(x, HULL_SIDE)[0][1]
+        cv.line(tf_s.pt(x, zb_c), tf_s.pt(x, zb_c + COAM_H), layer="细实线")
 
-    # 8) 主甲板下逐肋横梁 L-tick（尾 Fr -5..23 & 首 Fr 79..98，精确贴死甲板下缘）
-    for fr_range in (range(-5, 24), range(79, 98)):
-        g_pts = []
-        for fr in fr_range:
-            x = FR[fr]
-            spans = trim_vertical_in_poly(x, HULL_SIDE)
-            if not spans:
-                continue
-            zt = spans[0][1]
-            g_pts.append((x, zt - 160.0))
-            is_s = fr in (4, 10, 14, 20, 82, 86, 90, 94)
-            bh = 160.0 if is_s else 75.0
-            bw = 70.0 if is_s else 45.0
-            cv.polyline(tf_s.pts([(x, zt), (x, zt - bh), (x + bw, zt - bh)]), layer="粗实线", close=False)
-        if len(g_pts) >= 2:
-            cv.polyline(tf_s.pts(g_pts), layer="细实线", close=False)
+    # 8) 主甲板下逐肋横梁 L-tick + 纵桁下缘（两端严格延至首尾外板与舱壁面板，0 悬空！）
+    # 尾部纵桁 Fr_aft..Fr24-18
+    aft_g_pts = []
+    x_transom = min(p[0] for p in hull["side_hull_closed_mm"])
+    sp_tr = trim_vertical_in_poly(x_transom + 20.0, HULL_SIDE)
+    if sp_tr:
+        aft_g_pts.append((x_transom, sp_tr[0][1] - 160.0))
+    for fr in range(-5, 24):
+        x = FR[fr]
+        spans = trim_vertical_in_poly(x, HULL_SIDE)
+        if not spans:
+            continue
+        zt = spans[0][1]
+        aft_g_pts.append((x, zt - 160.0))
+        is_s = fr in (4, 10, 14, 20)
+        bh, bw = (160.0, 70.0) if is_s else (75.0, 45.0)
+        cv.polyline(tf_s.pts([(x, zt), (x, zt - bh), (x + bw, zt - bh)]), layer="粗实线", close=False)
+    sp_24 = trim_vertical_in_poly(FR[24] - 18.0, HULL_SIDE)
+    if sp_24:
+        aft_g_pts.append((FR[24] - 18.0, sp_24[0][1] - 160.0))
+    if len(aft_g_pts) >= 2:
+        cv.polyline(tf_s.pts(aft_g_pts), layer="细实线", close=False)
 
-    # 9) 真实两层甲板室（彻底消除假栅栏！仅在真实结构围壁位置设双线支柱与小折边肘板 + 顶板 L-tick）
-    dh_data = hull["deckhouse_side_closed_mm"]
-    t1_poly = make_polygon([(float(x), float(z)) for x, z in dh_data["tier1_polygon"]])
-    t2_poly = make_polygon([(float(x), float(z)) for x, z in dh_data["tier2_polygon"]])
+    # 首部纵桁 Fr78+18..首柱内缘（始终取最高段 spans[-1][1] 即首甲板下缘，绝不下折！）
+    fwd_g_pts = []
+    sp_78 = trim_vertical_in_poly(FR[78] + 18.0, HULL_NO_STEM)
+    if sp_78:
+        fwd_g_pts.append((FR[78] + 18.0, sp_78[-1][1] - 160.0))
+    for fr in range(79, 98):
+        x = FR[fr]
+        spans = trim_vertical_in_poly(x, HULL_NO_STEM)
+        if not spans:
+            continue
+        zt = spans[-1][1]
+        if zt < 4000.0:
+            continue
+        fwd_g_pts.append((x, zt - 160.0))
+        is_s = fr in (82, 86, 90, 94)
+        bh, bw = (160.0, 70.0) if is_s else (75.0, 45.0)
+        cv.polyline(tf_s.pts([(x, zt), (x, zt - bh), (x + bw, zt - bh)]), layer="粗实线", close=False)
+    if fwd_g_pts:
+        z_last = fwd_g_pts[-1][1]
+        hs_end = trim_horizontal_in_poly(z_last, HULL_NO_STEM, FR[90], 58000.0)
+        if hs_end:
+            fwd_g_pts.append((hs_end[-1][1], z_last))
+    if len(fwd_g_pts) >= 2:
+        cv.polyline(tf_s.pts(fwd_g_pts), layer="细实线", close=False)
+
+    # 9) 真实两层甲板室（围壁支柱直通顶板 zt，纵桁下缘两端接死围壁，0 悬空！）
     cv.emit_polygon(tf_s, t1_poly, layer="粗实线")
     cv.emit_polygon(tf_s, t2_poly, layer="粗实线")
     for dpoly, web_frs, cname in ((t1_poly, [8, 16], "一层居住舱室"), (t2_poly, [16], "二层驾驶室")):
         bx0, _, bx1, _ = dpoly.bounds
-        # 顶甲板逐肋 L-tick + 纵桁下缘
         g_top = []
+        sp_l = trim_vertical_in_poly(bx0 + 15.0, dpoly)
+        if sp_l:
+            g_top.append((bx0, sp_l[0][1] - 130.0))
         for fr in range(-2, 26):
             x = FR[fr]
             if bx0 + 100.0 < x < bx1 - 100.0:
@@ -823,15 +931,18 @@ def build_basic_structure(
                     zt = sp[0][1]
                     g_top.append((x, zt - 130.0))
                     cv.polyline(tf_s.pts([(x, zt), (x, zt - 65.0), (x + 42.0, zt - 65.0)]), layer="粗实线", close=False)
+        sp_r = trim_vertical_in_poly(bx1 - 15.0, dpoly)
+        if sp_r:
+            g_top.append((bx1, sp_r[0][1] - 130.0))
         if len(g_top) >= 2:
             cv.polyline(tf_s.pts(g_top), layer="细实线", close=False)
-        # 仅真实内部结构围壁/强柱
+        # 真实内部结构围壁/强柱：直通顶甲板 zt！
         for wfr in web_frs:
             xw = FR[wfr]
             sp = trim_vertical_in_poly(xw, dpoly)
             if sp:
                 zb, zt = sp[0]
-                cv.emit_polygon(tf_s, rect_poly(xw - 30.0, zb, xw + 30.0, zt - 130.0), layer="粗实线")
+                cv.emit_polygon(tf_s, rect_poly(xw - 30.0, zb, xw + 30.0, zt), layer="粗实线")
                 place_flanged_bracket(cv, tf_s, xw - 30.0, zt - 130.0, -1, -1, 220, 220, 18, 20, 0.0)
                 place_flanged_bracket(cv, tf_s, xw + 30.0, zt - 130.0, 1, -1, 220, 220, 18, 20, 0.0)
         # 自动置中在最宽净跨，绝不压柱
@@ -915,7 +1026,22 @@ def build_basic_structure(
     place_insert_butt_weld_1to20(cv, cx_p=tf_d.pt(x_h_mid - 2500.0, 1650.0)[0], cy_p=tf_d.pt(x_h_mid, 1650.0)[1],
                                  t_deck_mm=T_DECK, t_insert_mm=T_CORNER, detail_scale=2.2)
 
-    # 逐肋甲板横梁 + 水密舱壁投影（严格裁剪在 DECK_SOLID 内，CB/T 325 线型分工！）
+    # 先定义 6 个首尾/机舱圆角出入口人孔并从 DECK_SOLID 布尔扣除，彻底杜绝横梁与纵桁穿切小人孔！
+    access_openings = [
+        (FR[0], 2200.0, 800.0, 800.0, "800×800"), (FR[0], -2200.0, 800.0, 800.0, "800×800"),
+        (FR[18], 2200.0, 1400.0, 800.0, "1400×800"), (FR[18], -2200.0, 1400.0, 800.0, "1400×800"),
+        (FR[90], 2200.0, 800.0, 800.0, "800×800"), (FR[90], -2200.0, 800.0, 800.0, "800×800"),
+    ]
+    DECK_BEAM_SOLID = DECK_SOLID
+    opening_polys = []
+    for (cx_o, cy_o, wo, ho, lb) in access_openings:
+        r_o = min(wo, ho) / 6.0
+        op = fillet_polygon([(cx_o - 0.5*wo, cy_o - 0.5*ho), (cx_o + 0.5*wo, cy_o - 0.5*ho),
+                             (cx_o + 0.5*wo, cy_o + 0.5*ho), (cx_o - 0.5*wo, cy_o + 0.5*ho)], r_o, n_arc=6)
+        opening_polys.append((op, cx_o, cy_o, wo, ho, r_o, lb))
+        DECK_BEAM_SOLID = DECK_BEAM_SOLID.difference(op)
+
+    # 逐肋甲板横梁 + 水密舱壁投影（严格裁剪在 DECK_BEAM_SOLID 内，绝不穿切货舱口或出入口人孔！）
     for fr in range(-5, 99):
         x = FR[fr]
         if fr in watertight_frs:
@@ -924,7 +1050,7 @@ def build_basic_structure(
             ly = "粗单点"
         else:
             ly = "细虚线"
-        for a, b in clip_segment_to_poly((x, -HALF - 200.0), (x, HALF + 200.0), DECK_SOLID):
+        for a, b in clip_segment_to_poly((x, -HALF - 200.0), (x, HALF + 200.0), DECK_BEAM_SOLID):
             cv.line(tf_d.pt(*a), tf_d.pt(*b), layer=ly)
     # 纵桁投影（内舷 y=±3700 粗实线、甲板纵桁 y=±4310 粗双点、机舱纵桁 y=±1200/±3200 粗双点）
     for y_g, x_a, x_b, ly in [
@@ -934,29 +1060,23 @@ def build_basic_structure(
         (3200.0, FR[-5], FR[24], "粗双点"), (-3200.0, FR[-5], FR[24], "粗双点"),
         (1850.0, FR[78], FR[98], "粗双点"), (-1850.0, FR[78], FR[98], "粗双点"),
     ]:
-        for a, b in clip_segment_to_poly((x_a, y_g), (x_b, y_g), DECK_SOLID):
+        for a, b in clip_segment_to_poly((x_a, y_g), (x_b, y_g), DECK_BEAM_SOLID):
             cv.line(tf_d.pt(*a), tf_d.pt(*b), layer=ly)
     # 一层甲板室投影框 (Fr3..23, y=±3200)
     cv.emit_polygon(tf_d, rect_poly(FR[3], -3200.0, FR[23], 3200.0), layer="细双点")
-    # 尾/机舱/首圆角出入口人孔 (R=min/6, 闭合圆角 + 内缩对角叉)
-    for (cx_o, cy_o, wo, ho, lb) in [
-        (FR[0], 3400.0, 800.0, 800.0, "800×800"), (FR[0], -3400.0, 800.0, 800.0, "800×800"),
-        (FR[18], 2600.0, 1400.0, 800.0, "1400×800"), (FR[18], -2600.0, 1400.0, 800.0, "1400×800"),
-        (FR[90], 2400.0, 800.0, 800.0, "800×800"), (FR[90], -2400.0, 800.0, 800.0, "800×800"),
-    ]:
-        r_o = min(wo, ho) / 6.0
-        op = fillet_polygon([(cx_o - 0.5*wo, cy_o - 0.5*ho), (cx_o + 0.5*wo, cy_o - 0.5*ho),
-                             (cx_o + 0.5*wo, cy_o + 0.5*ho), (cx_o - 0.5*wo, cy_o + 0.5*ho)], r_o, n_arc=6)
+    # 绘制 6 个圆角出入口人孔（居中在纵桁之间，无压线无穿透！）
+    for (op, cx_o, cy_o, wo, ho, r_o, lb) in opening_polys:
         cv.emit_polygon(tf_d, op, layer="粗实线")
         d_o = 0.293 * r_o
         cv.line(tf_d.pt(cx_o - 0.5*wo + d_o, cy_o - 0.5*ho + d_o), tf_d.pt(cx_o + 0.5*wo - d_o, cy_o + 0.5*ho - d_o), layer="细实线")
         cv.line(tf_d.pt(cx_o - 0.5*wo + d_o, cy_o + 0.5*ho - d_o), tf_d.pt(cx_o + 0.5*wo - d_o, cy_o - 0.5*ho + d_o), layer="细实线")
-        cv.text(*tf_d.pt(cx_o, cy_o + (0.5*ho + 180.0 if cy_o > 0 else -0.5*ho - 180.0)), lb, h=1.65,
+        cv.text(*tf_d.pt(cx_o, cy_o + (0.5*ho + 130.0 if cy_o > 0 else -0.5*ho - 130.0)), lb, h=1.6,
                 align=("bc" if cy_o > 0 else "tc"))
-    # 沿 CL 肋位刻度与编号（仿 tpl_basic1/3）
+    # 沿 CL 肋位刻度与编号（微偏 +1.1 mm 右侧，彻底消除肋位竖线穿过数字！）
     for fr in range(0, 99, 5):
-        cv.line(tf_d.pt(FR[fr], 0.0), tf_d.pt(FR[fr], 280.0), layer="标注")
-        cv.text(*tf_d.pt(FR[fr], -260.0), str(fr), h=1.65, align="tc")
+        px_f, py_f = tf_d.pt(FR[fr], 0.0)
+        cv.line((px_f, py_f), tf_d.pt(FR[fr], 280.0), layer="标注")
+        cv.text(px_f + 0.9, tf_d.pt(FR[fr], -220.0)[1], str(fr), h=1.65, align="tl")
 
     # =========================================================================
     # 视图 3：舱底图（CL yp=144，严格 Shapely 裁剪在 HULL_PLAN 内！）
@@ -1013,7 +1133,8 @@ def build_basic_structure(
             cv.polyline(tf_b.pts([(x, sgn * y_h), (x, sgn * (y_h - 170.0)), (x + 95.0, sgn * (y_h - 170.0))]),
                         layer="粗实线", close=False)
     for fr in range(0, 99, 5):
-        cv.text(*tf_b.pt(FR[fr], -260.0), str(fr), h=1.65, align="tc")
+        px_f, py_f = tf_b.pt(FR[fr], -220.0)
+        cv.text(px_f + 0.9, py_f, str(fr), h=1.65, align="tl")
 
     # =========================================================================
     # 三视图下方清爽 CB/T 325 三段规格条（带真实图层线型样本 + 堆叠分式）
@@ -1028,7 +1149,12 @@ def build_basic_structure(
             x0 = tf_s.pt(xa_mm, 0)[0] + 2.0
             for idx, (ly_sample, txt) in enumerate(rows):
                 ry = y_bar_p - 4.2 - idx * 4.6
-                if ly_sample:
+                if ly_sample == "粗实线":
+                    # 图例粗实线样条用 0.30 mm 实心闭环条，等效真实 0.30 mm 线宽且零悬空端点
+                    cv.solid_quad((x0, ry - 0.15), (x0 + 8.5, ry - 0.15),
+                                  (x0 + 8.5, ry + 0.15), (x0, ry + 0.15), layer="粗实线")
+                    cv.text(x0 + 10.2, ry, txt, h=1.8, align="ml")
+                elif ly_sample:
                     cv.line((x0, ry), (x0 + 8.5, ry), layer=ly_sample)
                     cv.text(x0 + 10.2, ry, txt, h=1.8, align="ml")
                 else:

@@ -27,7 +27,7 @@ from cad_kernel import (
     trim_horizontal_in_poly, trim_vertical_in_poly,
 )
 from template_blocks import (
-    place_balanced_rudder_solepiece, place_continuity_symbol,
+    place_balanced_rudder_solepiece, place_camber_mark, place_continuity_symbol,
     place_flanged_bracket, place_plate_seam_mark, place_profile_section,
     place_propeller_4blade, place_sheer_deck_weld_1to3,
 )
@@ -125,10 +125,8 @@ def build_archetype3_midship(
                 cv.line(tf.pt(INNER_Y + T_VIS, zh), tf.pt(HALF - T_VIS, zh), layer="粗实线")
             cv.line(tf.pt(0.5 * (INNER_Y + HALF), T_VIS), tf.pt(0.5 * (INNER_Y + HALF), D - T_VIS), layer="细实线")
 
-        # 梁拱弦线 + R150 + CL/BL + 标题
-        cv.line(tf.pt(INNER_Y, z0), tf.pt(0.0, zdeck(0.0)), layer="细实线")
-        cv.line(tf.pt(INNER_Y, z0), tf.pt(-150.0, z0), layer="细实线")
-        cv.arc(tf.pt(0.0, z0), tf.len_p(180.0), 0.0, 180.0, layer="细实线")
+        # 梁拱弦线 + R150（1:1 原院标准作图法）+ CL/BL + 标题
+        place_camber_mark(cv, tf, INNER_Y, HALF, D, F, label_inward=True)
         cv.line(tf.pt(0, -350), tf.pt(0, D + COAM_H + 350), layer="中心线")
         cv.line(tf.pt(-300, 0), tf.pt(HALF + 450, 0), layer="中心线")
         cx, ty = tf.pt(0.5 * HALF, D + COAM_H + 550)

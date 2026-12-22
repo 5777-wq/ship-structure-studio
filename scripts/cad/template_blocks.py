@@ -402,7 +402,7 @@ def place_sheer_deck_weld_1to3(
     cv.dim_chain([tf.pt(0, 0)[1], tf.pt(0, overlap_mm)[1]],
                  anchor_p=tf.pt(t_sheer_mm, 0)[0], offset_p=6.8, horizontal=False,
                  labels=[f"{int(round(overlap_mm))}"], h=1.85)
-    # 2 mm 根部钝边尺寸
+    # 2 mm 根部钝边尺寸（文字偏置至延长线外侧，零压线）
     pg1, pg2 = tf.pt(t_sheer_mm, -bev), tf.pt(t_sheer_mm, -t_deck_mm)
     gx = pg1[0] + 4.2
     cv.line(pg1, (gx + 1.2, pg1[1]), layer="标注")
@@ -410,7 +410,7 @@ def place_sheer_deck_weld_1to3(
     cv.line((gx, pg1[1] + 2.2), (gx, pg2[1] - 2.2), layer="标注")
     cv.arrow((gx, pg1[1]), (gx, pg1[1] + 2.2), length=0.95, layer="标注")
     cv.arrow((gx, pg2[1]), (gx, pg2[1] - 2.2), length=0.95, layer="标注")
-    cv.text(gx + 1.2, 0.5 * (pg1[1] + pg2[1]), f"{int(round(gap_mm))}", h=1.75, layer="文字", align="ml")
+    cv.text(gx + 1.8, 0.5 * (pg1[1] + pg2[1]) - 0.1, f"{int(round(gap_mm))}", h=1.75, layer="文字", align="ml")
 
     cv.leader(tf.pt(0.5 * t_sheer_mm, overlap_mm),
               (tf.pt(t_sheer_mm, overlap_mm)[0] + 5.0, tf.pt(0, overlap_mm)[1] + 5.8),
@@ -479,6 +479,52 @@ def place_cn3_detail_enlarged(
     cv.text(*tf.pt(cw + 12.0, 0.5 * ch), f"R{int(round(r_c))}", h=1.65, align="ml")
 
 
+def place_camber_mark(
+    cv: CadCanvas,
+    tf: Transform,
+    inner_y_mm: float,
+    half_b_mm: float,
+    depth_d_mm: float,
+    camber_mm: float,
+    label_inward: bool = True,
+):
+    """提纯块 B11：1:1 复刻南京海辉/泛洋原院梁拱作图法（tpl_midship1/2/3）：
+    1) 水平基准线位于甲板边线标高 z=D（红色中心线，完整穿过 CL 半圆弧左右两端并外伸 280 mm）；
+    2) CL 处半圆弧 ARC(center=(0, D), R=camber, 0°→180°) 位于细实线层，两端 0.000 mm 落于 z=D 中心线上；
+    3) 抛物线梁拱延长虚点线 z(y)=D+camber*(1-(y/half_b)^2) 从 (inner_y, z(inner_y)) 光滑切于半圆弧顶点 (0, D+camber)，
+       斜率在 CL 处严格为 0，100% 处于圆弧外侧，绝不捅穿半圆弧；
+    4) 45° 半径箭头引注（标注层红色）精确指在半圆弧 45°/135° 象限点，带水平横杠与 R{camber} 文字。
+    """
+    r = float(camber_mm)
+    # 1) z = D 红色水平基准中心线（由舱口内侧穿出 CL 另一侧 r + 280 mm）
+    cv.line(tf.pt(inner_y_mm, depth_d_mm), tf.pt(-(r + 280.0), depth_d_mm), layer="中心线")
+    # 2) 半圆弧精确以 (0, D) 为圆心、R = camber（0°→180°），顶点严格在 (0, D + camber)
+    c_p = tf.pt(0.0, depth_d_mm)
+    r_p = tf.len_p(r)
+    cv.arc(c_p, r_p, 0.0, 180.0, layer="细实线")
+    # 3) 真实抛物线梁拱延长线（细双点红线）：在 CL 处水平相切于半圆弧顶点，0 穿弧！
+    n_pts = 18
+    cam_pts = []
+    for k in range(n_pts + 1):
+        y = inner_y_mm * (1.0 - k / n_pts)
+        z = depth_d_mm + r * (1.0 - (y / half_b_mm) ** 2)
+        cam_pts.append(tf.pt(y, z))
+    cv.polyline(cam_pts, layer="细双点", close=False)
+    # 4) 45° 半径箭头引注（镜像朝向两剖面中缝，1:1 复刻原版 R150/R200 标注样式）
+    # flip_x < 0 表示左半剖面（中缝在纸面右侧 +x）；flip_x > 0 表示右半剖面（中缝在纸面左侧 -x）
+    inward_dir = (1 if tf.flip_x < 0 else -1) if label_inward else (-1 if tf.flip_x < 0 else 1)
+    ang = math.radians(45.0 if inward_dir > 0 else 135.0)
+    tip = (c_p[0] + r_p * math.cos(ang), c_p[1] + r_p * math.sin(ang))
+    diag = max(3.6, r_p * 0.95)
+    elbow = (tip[0] + inward_dir * diag * 0.72, tip[1] + diag * 0.72)
+    shelf_len = 6.2
+    end_p = (elbow[0] + inward_dir * shelf_len, elbow[1])
+    cv.polyline([tip, elbow, end_p], layer="标注", close=False)
+    cv.arrow(tip, elbow, length=1.2, layer="标注")
+    tx = 0.5 * (elbow[0] + end_p[0])
+    cv.text(tx, elbow[1] + 0.55, f"R{int(round(r))}", h=1.9, layer="标注", align="bc")
+
+
 def place_exact_template_detail(
     cv: CadCanvas, cx_p: float, cy_p: float, key: str, scale_denom: float,
     title: Optional[str] = None, scale_label: Optional[str] = None,
@@ -488,6 +534,7 @@ def place_exact_template_detail(
     p = details_json_path or (WORK / "cad_template_details_exact.json")
     data = json.loads(p.read_text(encoding="utf-8"))["midship_details_real_mm"][key]
     tf = Transform(cx_p, cy_p, scale_denom)
+    raw_items: List[Tuple[List[Pt], str, bool]] = []
     xs, ys = [], []
     for pl in data["polylines"]:
         pts_p = [tf.pt(pt[0], pt[1]) for pt in pl["pts"]]
@@ -496,7 +543,32 @@ def place_exact_template_detail(
         ly = pl.get("layer", "细实线")
         if ly not in ("粗实线", "细实线", "粗虚线", "细虚线", "粗单点", "粗双点", "细双点", "中心线", "标注", "文字"):
             ly = "细实线"
-        cv.polyline(pts_p, layer=ly, close=bool(pl.get("closed", False)))
+        raw_items.append((pts_p, ly, bool(pl.get("closed", False))))
+    # 自动吸附原院详图边界波浪折断处 <= 1.0 mm 的微小未闭合缝隙（同步更新参考线确保 0.000 mm 收口）
+    from shapely.geometry import LineString as _LS, Point as _Pt
+    lines_all = [_LS(pts) if len(pts) >= 2 else None for pts, _, _ in raw_items]
+    for _pass in range(2):
+        for idx_i, (pts_p, ly, closed) in enumerate(raw_items):
+            if not closed and ly == "粗实线" and len(pts_p) >= 2:
+                changed = False
+                for end_idx in (0, -1):
+                    ep = _Pt(pts_p[end_idx])
+                    best_d, best_pt = 1.0, None
+                    for idx_j, ls in enumerate(lines_all):
+                        if idx_j == idx_i or ls is None:
+                            continue
+                        d = ep.distance(ls)
+                        if 0.02 < d < best_d:
+                            best_d = d
+                            np_proj = ls.interpolate(ls.project(ep))
+                            best_pt = (float(np_proj.x), float(np_proj.y))
+                    if best_pt is not None:
+                        pts_p[end_idx] = best_pt
+                        changed = True
+                if changed:
+                    lines_all[idx_i] = _LS(pts_p)
+    for pts_p, ly, closed in raw_items:
+        cv.polyline(pts_p, layer=ly, close=closed)
     bbox = (min(xs), min(ys), max(xs), max(ys)) if xs else (cx_p, cy_p, cx_p, cy_p)
     if title:
         ty = bbox[3] + 5.0
