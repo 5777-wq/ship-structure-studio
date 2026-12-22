@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ship-structure-studio"
+version = "1.0.0"
+description = "Reusable inland steel ship structural design studio: hydrostatics/longitudinal strength, CCS 2026 rule checks, template-grade CAD, DOCX/PDF reports and R1-R4 gates."
+requires-python = ">=3.10"
+license = { text = "Educational / Course Design Use" }
+authors = [{ name = "Ship Structure Design Course Project" }]
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "matplotlib>=3.8",
+  "ezdxf>=1.4",
+  "openpyxl>=3.1",
+  "python-docx>=1.1",
+  "pymupdf>=1.24",
+  "Pillow>=10.0",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+windows = ["pywin32>=306"]
+
+[tool.setuptools]
+packages = []

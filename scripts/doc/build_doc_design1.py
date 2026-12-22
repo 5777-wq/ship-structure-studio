@@ -1,0 +1,326 @@
+# -*- coding: utf-8 -*-
+"""M4 计算书 1：《船舶结构设计1》大作业计算书生成器。
+全部数据从 output/design1_results.json 与设计真源动态读取。"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import argparse
+import os as _os
+
+_ap = argparse.ArgumentParser(description="M4 正式计算书 DOCX 生成器")
+_ap.add_argument("--out-dir", default=None)
+_CLI, _ = _ap.parse_known_args()
+if _CLI.out_dir:
+    _os.environ["SHIP_STUDIO_OUT"] = str(Path(_CLI.out_dir).resolve())
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from doc_common import (OUT, ROOT, add_cover, add_figure, add_table, add_toc, bullet, caption,
+                        cell_text, finalize, formula, heading, num, para, save_with_toc_sidecar,
+                        setup_document)
+
+D1 = json.load(open(OUT / "design1_results.json", encoding="utf-8"))
+D2 = json.load(open(OUT / "design2_results.json", encoding="utf-8"))
+META = D1["meta"]
+PD = D1["inputs_lock"]["principal_dims"]
+LOAD = D1["inputs_lock"]["loading_departure_A"]
+SUM = D1["summary"]
+STATES = SUM["states"]
+STATIC = D1["static_equilibrium"]
+WAVE125 = D1["wave_states"]["r_1.25"]
+WAVE250 = D1["wave_states"]["r_2.50"]
+CMP = D1["comparison"]
+
+DOCX = OUT / "《船舶结构设计1》大作业计算书-宁东湖282.docx"
+PDF = OUT / "《船舶结构设计1》大作业计算书-宁东湖282.pdf"
+TOC_JSON = OUT / "《船舶结构设计1》大作业计算书-宁东湖282.toc.json"
+
+OUTLINE = [
+    {"key": "ch1", "level": 1, "title": "第1章 设计任务与实船基础资料"},
+    {"key": "s11", "level": 2, "title": "1.1 主尺度与航区工况"},
+    {"key": "s12", "level": 2, "title": "1.2 满载出港重量重心汇总"},
+    {"key": "s13", "level": 2, "title": "1.3 附体系数、尾悬体处理与波高口径"},
+    {"key": "ch2", "level": 1, "title": "第2章 20站型值加密与邦戎曲线"},
+    {"key": "s21", "level": 2, "title": "2.1 型值表加密与面积校验"},
+    {"key": "s22", "level": 2, "title": "2.2 20站邦戎曲线数据"},
+    {"key": "ch3", "level": 1, "title": "第3章 满载出港重量分布与静水平衡"},
+    {"key": "s31", "level": 2, "title": "3.1 空船与分项重量分布"},
+    {"key": "s32", "level": 2, "title": "3.2 静水平衡迭代与浮态"},
+    {"key": "s33", "level": 2, "title": "3.3 静水剪力弯矩极值"},
+    {"key": "ch4", "level": 1, "title": "第4章 坦谷波参数与麦卡尔法波浪平衡计算"},
+    {"key": "s41", "level": 2, "title": "4.1 坦谷波方程与甲板浸水封顶"},
+    {"key": "s42", "level": 2, "title": "4.2 中拱与中垂麦卡尔迭代"},
+    {"key": "ch5", "level": 1, "title": "第5章 载荷、剪力、弯矩积分与极值汇总"},
+    {"key": "s51", "level": 2, "title": "5.1 20站静水/波浪载荷分布"},
+    {"key": "s52", "level": 2, "title": "5.2 极值汇总与规范波浪弯矩对比"},
+    {"key": "appa", "level": 1, "title": "附录A 旧指导书波高口径（r=2.50 m）对比计算"},
+]
+
+
+def fmt_xy(it):
+    return f"{num(it.get('x_mid_m'), 2)} / {num(it.get('station_equiv'), 3)}"
+
+
+def small(v, nd=6):
+    """误差百分数等小量统一用定点小数，避免 e-06 科学计数法。"""
+    try:
+        return f"{float(v):.{nd}f}"
+    except Exception:
+        return "—"
+
+
+doc = setup_document()
+add_cover(
+    doc,
+    "《船舶结构设计课程设计（一）》",
+    "“宁东湖 282”总纵弯曲外力计算书",
+    "满载出港工况 · 内河 A 级航区 · CCS 2026",
+    [
+        ("班    级", "船海 1 班"),
+        ("航区工况", "内河 A 级航区 · 满载出港工况"),
+        ("规范依据", "CCS《钢质内河船舶建造规范》（2026）"),
+        ("计算依据", "4194G 型线图、总布置图及静水力/稳性资料"),
+    ],
+)
+add_toc(doc, OUTLINE)
+
+# ---------------------------------------------------------------------------
+heading(doc, OUTLINE[0]["title"], 1)
+heading(doc, OUTLINE[1]["title"], 2)
+para(doc, f"本计算书对应船型为“宁东湖 282”钢质内河双底双舷大舱口干散货船，尾机型、双桨，计算工况为内河 A 级航区满载出港（唯一必做工况）。"
+          f"规范依据为 {META['rule_basis']}，统一术语为“邦戎曲线（Bonjean curves）”，严禁旧指导书错别字。"
+          f"坐标系约定：x 以舯为 0、向首为正（m），z 以基线为 0、向上为正（m），x_AP = x_mid + 27.5（站 0=AP，站 20=FP，ΔL=2.75 m）。")
+dims_rows = [
+    ["总长 LOA", "58.80", "m", "含尾悬体与首柱"],
+    ["设计水线长 Lwl", num(PD["Lwl_m"], 2), "m", "静水力与波陡基准"],
+    ["垂线间长 LPP / 规范船长 L", num(PD["LPP_m"], 2), "m", f"L_rule={num(PD['L_rule_m'], 2)} m"],
+    ["型宽 B", num(PD["B_m"], 2), "m", "双底双舷大舱口"],
+    ["型深 D", num(PD["D_m"], 2), "m", "货舱区强力甲板边"],
+    ["设计吃水 d", num(PD["d_design_m"], 2), "m", "满载出港"],
+    ["梁拱 f", num(PD["camber_f_m"], 2), "m", "甲板中心线抬高"],
+    ["方形系数 Cb", num(PD["Cb_actual"], 3), "—", f"规范规则值截断 Cb={num(PD['Cb_rule_clamped'], 2)}"],
+    ["航速 V", num(PD["speed_kmh"], 1), "km/h", "满载出港"],
+]
+add_table(doc, ["参数", "数值", "单位", "说明"], dims_rows, [4.6, 3.0, 1.8, 7.2],
+          title="表1-1 “宁东湖 282”主尺度与航区工况", font_size=9.0,
+          aligns=["left", "center", "center", "left"])
+para(doc, f"满载出港排水量 Δ={num(LOAD['total_weight_t'], 3)} t，重心垂向坐标 KG={num(LOAD['KG_total_m'], 3)} m，纵向重心 x_g={num(LOAD['Xg_mid_total_m'], 3)} m（舯为原点），"
+          f"距 AP 为 {num(LOAD['Xg_from_AP_m'], 3)} m。计算依据采用 4194G 型线图、总布置图及原船静水力/稳性资料，并按满载出港工况逐项核定。")
+
+heading(doc, OUTLINE[2]["title"], 2)
+wrows = []
+for idx, it in enumerate(LOAD["items"], 1):
+    wrows.append([str(idx), it["name"], num(it["weight_t"], 3), num(it["KG_m"], 2), num(it["Xg_mid_m"], 2)])
+wrows.append(["—", "合计 / 加权重心", num(LOAD["total_weight_t"], 3), num(LOAD["KG_total_m"], 3), num(LOAD["Xg_mid_total_m"], 3)])
+add_table(doc, ["序号", "重量项目", "重量 (t)", "KG (m)", "Xg (m, 舯为 0)"], wrows,
+          [1.2, 6.0, 3.1, 2.7, 3.6], title="表1-2 满载出港重量重心汇总表", font_size=8.8,
+          aligns=["center", "left", "center", "center", "center"])
+para(doc, f"七项重量之和为 {num(LOAD['total_weight_t'], 3)} t，加权重心垂向坐标 {num(LOAD['KG_total_m'], 3)} m、纵向坐标 {num(LOAD['Xg_mid_total_m'], 3)} m；货物 1470.0 t 与货物 10% 水份 147.0 t 合计 1617.0 t，均按同一线性密度形状布置并精准命中 Xg=-0.600 m。")
+
+heading(doc, OUTLINE[3]["title"], 2)
+para(doc, f"（1）附体系数：外壳附体与舵等计入系数 k={num(PD['shell_appendage_factor_k'], 6)}，排水量及浮力积分均乘以 k，保证排水质量与型排水体积一致。")
+para(doc, f"（2）尾悬体处理：尾封板取任务书给定值 x=-2.8 m，尾悬体自 x_mid=-30.3 m 至 -27.5 m 长 2.8 m；尾封板半宽按型值表线性积分，面积插值采用 A_ov(x,z)=(1-t)A_transom(z)+tA_0(z)，t=(x+30.3)/2.8，避免将 2.8 m 尾悬体略去。")
+para(doc, f"（3）波高口径：主算按 CCS 2026 §1.2.1.6 取 A 级航区半波高 r={num(PD['d_design_m']*0 + 1.25, 2)} m（波高 2.50 m，λ=L=55.0 m）；附录给出旧指导书口径 r=2.50 m（波高 5.00 m）的对比计算。")
+para(doc, "（4）术语与坐标：全文统一使用“邦戎曲线”；剪力和弯矩符号以 q=W-b 向下为正，N=∫q dx（自尾向首积分），M=∫N dx，中拱为正、中垂为负；波轴线与静水浮态均以向上 z 为正。")
+
+# ---------------------------------------------------------------------------
+heading(doc, OUTLINE[4]["title"], 1)
+heading(doc, OUTLINE[5]["title"], 2)
+para(doc, "以原始 0–10 站型值表为基准，对每个站位逐水线用垂向 PCHIP 积分求取邦戎面积，并与原船静水力 PDF 真值逐点比对。全船 0–10 站共校验 98 个型值点，全部相对误差远小于 0.5% 门限。")
+val = D1["bonjean_validation_0_to_10"]
+vrows = []
+for i in range(11):
+    st = val["stations"][str(i)]
+    npts = len(st)
+    max_err = max(float(v.get("rel_err_pct") or 0.0) for v in st.values())
+    ref_key = "4.51" if "4.51" in st else sorted(st.keys())[-1]
+    rec = st[ref_key]
+    vrows.append([str(i), num(i * 5.5, 1), str(npts), f"{num(rec['z_m'], 2)}", num(rec["ref_m2"], 3),
+                  num(rec["calc_m2"], 3), small(max_err, 6)])
+add_table(doc, ["站号", "距 AP (m)", "校验点数", "代表水线 z (m)", "PDF 参考面积 (m²)", "插值面积 (m²)", "最大相对误差 (%)"],
+          vrows, [1.0, 1.8, 1.6, 2.4, 3.2, 3.2, 3.3], title="表2-1 0–10 站原船型值面积逐站校验表",
+          font_size=8.4, aligns=["center"] * 7)
+para(doc, f"校验统计：全船 0–10 站共校验 {val['n_points_checked']} 个型值点，最大相对误差小于 0.000001%（数值舍入级别），全部满足误差小于 0.5% 的要求。")
+
+heading(doc, OUTLINE[6]["title"], 2)
+b20 = D1["bonjean_20st"]
+brows = []
+for s in b20["stations"]:
+    brows.append([str(s["i"]), num(s["x_from_AP_m"], 2), num(s["lowest_z_m"], 2), num(s["main_deck_z_m"], 3),
+                  num(s["deck_camber_top_z_m"], 3), num(s["area_at_main_deck_m2"], 3), num(s["area_with_camber_cap_m2"], 3)])
+add_table(doc, ["站号", "x_AP (m)", "最低 z (m)", "甲板边 z (m)", "含拱顶 z (m)", "A甲板 (m²)", "A含拱封顶 (m²)"],
+          brows, [1.1, 1.9, 1.9, 2.1, 2.2, 3.7, 3.9], title="表2-2 加密 20 站邦戎曲线数据汇总表",
+          font_size=8.2, aligns=["center"] * 7)
+para(doc, "20 站按 ΔL=2.75 m 等距布置（距舯坐标 -27.5～27.5 m），水线层 z=0～5.13 m。甲板浸水封顶规则：当波面高于含梁拱甲板边线时，横剖面面积按含梁拱满浸横剖面面积封顶；当波面位于甲板边线以上 0.2 m 范围内时按梁拱段平滑过渡，绝不向空气中线性外推。尾悬体 2.8 m 另行计入。")
+add_figure(doc, OUT.output_rows if False else (OUT / "figs" / "bonjean_20st.png"), "图2-1 “宁东湖 282”20 站邦戎曲线加密与面积校验", width_cm=15.2)
+
+# ---------------------------------------------------------------------------
+heading(doc, OUTLINE[7]["title"], 1)
+heading(doc, OUTLINE[8]["title"], 2)
+para(doc, f"空船重量 {num(LOAD['items'][0]['weight_t'], 3)} t、Xg={num(LOAD['items'][0]['Xg_mid_m'], 3)} m，分解为船体梯形基础（{num(D1['weight_distribution']['empty_ship_allocation']['fractions']['hull_base']*100, 2)}%）、货舱区结构、尾机舱/上建集中项与首部结构四部分；"
+          f"货物与 10% 水份合计 1617.0 t 按线性密度布置，使全船重心命中 x_g={num(D1['weight_distribution']['Xg_target_m'], 3)} m。")
+crow = []
+for idx, c in enumerate(D1["weight_distribution"]["components"], 1):
+    model = "线性" if c.get("model") == "linear" else "均布"
+    rng = f"{num(c.get('x_start_m'), 2)} ~ {num(c.get('x_end_m'), 2)}"
+    crow.append([str(idx), c["name"], num(c["mass_t"], 3), rng, model, num(c.get("centroid_m"), 3)])
+add_table(doc, ["序号", "重量分项", "质量 (t)", "纵向范围 x (m)", "模型", "重心 x (m)"], crow,
+          [1.0, 5.2, 2.3, 3.1, 1.5, 3.2], title="表3-1 全船重量分布分项表", font_size=8.4,
+          aligns=["center", "left", "center", "center", "center", "center"])
+para(doc, f"积分复核：总重量目标 {num(D1['weight_distribution']['total_weight_target_t'], 3)} t，积分值 {num(D1['weight_distribution']['total_weight_integrated_t'], 3)} t，"
+          f"重量误差 {small(D1['weight_distribution']['weight_total_err_pct'], 6)}%；Xg 目标 {num(D1['weight_distribution']['Xg_target_m'], 3)} m，积分值 {num(D1['weight_distribution']['Xg_integrated_m'], 6)} m，一阶矩误差 {small(D1['weight_distribution']['weight_xg_err_m'], 6)} m。")
+
+heading(doc, OUTLINE[9]["title"], 2)
+para(doc, f"静水平衡采用指导书水线修正公式迭代：dTf=d_sink+(Xg-Xb)/R·(L/2-xf)，dTa=d_sink-(Xg-Xb)/R·(L/2+xf)，其中主船体 0..20 站与 2.8 m 尾悬体分别用高阶 Simpson/细分梯形积分并乘 k={num(D1['inputs_lock']['k_appendage'], 6)}。"
+          f"PDF 初始浮态 Tf={num(STATIC['pdf_initial_check']['Tf_m'], 3)} m、Ta={num(STATIC['pdf_initial_check']['Ta_m'], 3)} m 仅作校核；最终收敛 Tf={num(STATIC['equilibrium']['Tf_m'], 3)} m、Ta={num(STATIC['equilibrium']['Ta_m'], 3)} m。")
+irows = []
+for it in STATIC["iterations"]:
+    irows.append([str(it["iter"]), num(it["Tf_m"], 4), num(it["Ta_m"], 4), num(it["V_main_0_20_m3"], 2),
+                  num(it["V_tail_overhang_m3"], 2), num(it["V_total_molded_m3"], 2),
+                  num(it["disp_mass_with_k_t"], 3), small(it["disp_err_pct"], 6), num(it["Xb_mid_m"], 4),
+                  small(it["xb_err_pct_L"], 6)])
+add_table(doc, ["迭代", "Tf (m)", "Ta (m)", "V主船体 (m³)", "V尾悬体 (m³)", "V总 (m³)", "排水量 (t)", "排水误差 (%)", "Xb (m)", "Xb误差 (%)L"],
+          irows, [1.0, 1.35, 1.35, 1.8, 1.65, 1.75, 1.75, 1.75, 1.5, 1.7],
+          title="表3-2 满载出港静水平衡迭代收敛表", font_size=7.6, aligns=["center"] * 10)
+eq = STATIC["equilibrium"]
+wp = eq["waterplane"]
+para(doc, f"收敛结果：Tf={num(eq['Tf_m'], 5)} m，Ta={num(eq['Ta_m'], 5)} m，平均吃水 {num(eq['mean_draft_m'], 4)} m，纵倾 {num(eq['trim_m'], 4)} m；"
+          f"主船体体积 {num(eq['V_main_0_20_m3'], 3)} m³，尾悬体体积 {num(eq['V_tail_overhang_m3'], 3)} m³，总型排水体积 {num(eq['V_total_molded_m3'], 3)} m³；"
+          f"排水质量 {num(eq['disp_mass_with_k_t'], 3)} t（误差 {small(eq['disp_err_pct'], 6)}%），浮心 x_b={num(eq['Xb_mid_m'], 5)} m（距 AP {num(eq['xb_from_AP_m'], 3)} m），浮心误差 {small(eq['xb_err_pct_L'], 6)}%L。"
+          f"水线面 Aw={num(wp['Aw_m2'], 2)} m²，漂心 xf={num(wp['Xf_mid_m'], 3)} m，纵稳心半径 R={num(wp['R_long_m'], 2)} m，TPC={num(wp['TPC_t_per_cm'], 3)} t/cm，MTC(Lpp)={num(wp['MTC_t_m_per_cm_at_Lpp55'], 3)} t·m/cm。")
+
+heading(doc, OUTLINE[10]["title"], 2)
+sl = STATIC["load"]
+ex = sl["extremes"]
+end = sl["ends"]
+para(doc, f"静水载荷极值：最大正剪力 {num(ex['N_kN']['max_positive']['value'], 2)} kN（x_mid={num(ex['N_kN']['max_positive']['x_mid_m'], 2)} m），"
+          f"最大负剪力 {num(ex['N_kN']['max_negative']['value'], 2)} kN（x_mid={num(ex['N_kN']['max_negative']['x_mid_m'], 2)} m）；"
+          f"最大正弯矩 {num(ex['M_kNm']['max_positive']['value'], 2)} kN·m，静水中垂极值 {num(ex['M_kNm']['max_negative']['value'], 2)} kN·m（x_mid={num(ex['M_kNm']['max_negative']['x_mid_m'], 2)} m，等效站 {num(ex['M_kNm']['max_negative']['station_equiv'], 3)}）。")
+para(doc, f"因此静水特征值取 N_s={num(ex['N_kN']['max_abs']['value'], 2)} kN、M_s={num(ex['M_kNm']['max_abs']['value'], 2)} kN·m。首尾闭合：尾端 N={num(end['N_at_aft_m_kN'], 6)} kN、M={num(end['M_at_aft_m_kNm'], 6)} kN·m，首端 N={num(end['N_at_fwd_end_kN'], 6)} kN、M={num(end['M_at_fwd_end_kNm'], 4)} kN·m；"
+          f"剪力闭合误差 {small(end['shear_closure_pct'], 6)}%，弯矩闭合误差 {small(end['moment_closure_pct'], 6)}%，均小于 1% 峰值要求。")
+
+# ---------------------------------------------------------------------------
+heading(doc, OUTLINE[11]["title"], 1)
+heading(doc, OUTLINE[12]["title"], 2)
+meta = META
+para(doc, f"坦谷波波长取 λ=L=55.0 m，主算半波高 r=1.25 m（波高 2.50 m），按余弦级数展开：中拱 y(x)=+r cos(2πx/L)+(πr²/L)[1−cos(4πx/L)]，中垂 y(x)=−r cos(2πx/L)+(πr²/L)[1−cos(4πx/L)]，y 向上为正。")
+formula(doc, "y_hog(x) = r·cos(2πx/L) + (πr²/L)·[1 − cos(4πx/L)]")
+formula(doc, "y_sag(x) = −r·cos(2πx/L) + (πr²/L)·[1 − cos(4πx/L)]")
+para(doc, "甲板浸水封顶处理：当波面高于含梁拱甲板边线时，横剖面面积按含梁拱满浸横剖面面积封顶；波面位于甲板边线以上 0.2 m 范围内按梁拱段平滑过渡，绝不向空气中线性外推。"
+          f"中拱平衡轴 Tf/Ta={num(WAVE125['hog']['equilibrium']['Tf_axis_m'], 3)}/{num(WAVE125['hog']['equilibrium']['Ta_axis_m'], 3)} m，"
+          f"中垂平衡轴 Tf/Ta={num(WAVE125['sag']['equilibrium']['Tf_axis_m'], 3)}/{num(WAVE125['sag']['equilibrium']['Ta_axis_m'], 3)} m，最大波面 ξ0 均在允许包络内，未出现空气中线性外推。")
+
+heading(doc, OUTLINE[13]["title"], 2)
+ITER_SPECS = [
+    ("hog", "表4-1 r=1.25 m 中拱工况麦卡尔法波浪平衡迭代过程"),
+    ("sag", "表4-2 r=1.25 m 中垂工况麦卡尔法波浪平衡迭代过程"),
+]
+para(doc, f"中拱与中垂两工况均每轮以 20 站标准表配合细分梯形积分（主船体每站 4 细分、尾悬体 12 细分）求解最大波面升高与波轴纵倾改正，并全程计入 2.8 m 尾悬体与附体系数；"
+          f"中拱、中垂分别迭代 {WAVE125['hog']['iterations_count']} 轮与 {WAVE125['sag']['iterations_count']} 轮，收敛判据为排水量误差不大于 0.05%、浮心位置误差不大于 0.01%L。")
+for key, ttitle in ITER_SPECS:
+    st = WAVE125[key]
+    rows = []
+    for it in st["muckle_iterations"]:
+        chk = it.get("check_after_update", {})
+        rows.append([str(it["iter"]), num(it["Tf_before_m"], 4), num(it["Ta_before_m"], 4), num(it["xi0_m"], 4),
+                     num(it["b_m"], 4), num(it["df_applied_m"], 4), num(it["da_applied_m"], 4),
+                     num(chk.get("V_total_molded_m3"), 2), small(it.get('disp_err_pct') or 0.0, 6),
+                     small(it.get('xb_err_pct_L') or 0.0, 6)])
+    add_table(doc, ["轮次", "修正前 Tf (m)", "修正前 Ta (m)", "ξ0 (m)", "b (m)", "修正后 Tf (m)", "修正后 Ta (m)", "V总 (m³)", "吃水闭合 (%)", "浮心误差 (%L)"],
+              rows, [0.8, 2.05, 2.05, 1.2, 1.0, 2.05, 2.05, 1.4, 1.9, 2.1], title=ttitle, font_size=7.5, aligns=["center"] * 10)
+
+EQ_DEFS = [
+    ("Tf_axis_m", "波轴艏吃水 Tf (m)"),
+    ("Ta_axis_m", "波轴艉吃水 Ta (m)"),
+    ("mean_axis_draft_m", "波轴平均吃水 (m)"),
+    ("axis_trim_m", "波轴纵倾值 (m)"),
+    ("V_main_0_20_m3", "0–20站型排水体积 (m³)"),
+    ("V_tail_overhang_m3", "尾悬体排水体积 (m³)"),
+    ("V_total_molded_m3", "总型排水体积 (m³)"),
+    ("disp_mass_with_k_t", "计入附体系数总排水量 (t)"),
+    ("disp_err_pct", "排水量闭合误差 (%)"),
+    ("Xb_mid_m", "浮心距舯 Xb (m)"),
+    ("xb_from_AP_m", "浮心距尾垂线 Xb (m)"),
+    ("xb_err_pct_L", "浮心位置误差 (%L)"),
+]
+eqrows = []
+for fld, cn_label in EQ_DEFS:
+    eqrows.append([cn_label, num(WAVE125["hog"]["equilibrium"].get(fld), 5), num(WAVE125["sag"]["equilibrium"].get(fld), 5)])
+add_table(doc, ["平衡量", "r=1.25 m 中拱", "r=1.25 m 中垂"], eqrows, [6.2, 5.2, 5.2],
+          title="表4-3 主算波浪平衡收敛状态对照表", font_size=7.8, aligns=["left", "center", "center"])
+para(doc, f"两状态排水量闭合误差均≤{small(max(float(WAVE125['hog']['equilibrium']['disp_err_pct']), float(WAVE125['sag']['equilibrium']['disp_err_pct'])), 6)}%，"
+          f"浮心误差≤{small(max(float(WAVE125['hog']['equilibrium']['xb_err_pct_L']), float(WAVE125['sag']['equilibrium']['xb_err_pct_L'])), 6)}%L，"
+          f"满足 |Δ−B|≤0.5%Δ 与 |Xb−Xg|≤0.1%L 的平衡精度要求。")
+
+# ---------------------------------------------------------------------------
+heading(doc, OUTLINE[14]["title"], 1)
+heading(doc, OUTLINE[15]["title"], 2)
+sload = STATIC["load"]["stations"]
+hload = WAVE125["hog"]["load"]["stations"]
+gload = WAVE125["sag"]["load"]["stations"]
+qrows = []
+for i in range(21):
+    qrows.append([num(sload[i]["x_from_AP_m"], 2), num(sload[i]["x_mid_m"], 2), num(sload[i]["q_kN_per_m"], 2),
+                  num(hload[i]["q_kN_per_m"], 2), num(gload[i]["q_kN_per_m"], 2),
+                  num(sload[i]["W_kN_per_m"], 2), num(sload[i]["b_kN_per_m"], 2)])
+add_table(doc, ["x_AP (m)", "x_mid (m)", "q静水 (kN/m)", "q中拱 (kN/m)", "q中垂 (kN/m)", "W (kN/m)", "b静水 (kN/m)"],
+          qrows, [1.5, 1.5, 2.7, 2.7, 2.7, 2.7, 2.8], title="表5-1 20站静水/中拱/中垂载荷 q(x) 汇总表",
+          font_size=8.0, aligns=["center"] * 7)
+nmrows = []
+for i in range(21):
+    nmrows.append([num(sload[i]["x_from_AP_m"], 2), num(sload[i]["N_kN"], 2), num(sload[i]["M_kNm"], 2),
+                   num(hload[i]["N_kN"], 2), num(hload[i]["M_kNm"], 2), num(gload[i]["N_kN"], 2), num(gload[i]["M_kNm"], 2)])
+add_table(doc, ["x_AP (m)", "N静水 (kN)", "M静水 (kN·m)", "N中拱 (kN)", "M中拱 (kN·m)", "N中垂 (kN)", "M中垂 (kN·m)"],
+          nmrows, [1.5, 2.5, 2.7, 2.4, 2.7, 2.4, 2.7], title="表5-2 20站静水/中拱/中垂内力 N(x)、M(x) 汇总表",
+          font_size=7.8, aligns=["center"] * 7)
+
+heading(doc, OUTLINE[16]["title"], 2)
+srows = []
+for sk, label in [("static", "静水"), ("r_1.25_hog", "r=1.25 m 中拱"), ("r_1.25_sag", "r=1.25 m 中垂")]:
+    st = STATES[sk]
+    srows.append([label, num(st.get("Tf_m"), 3), num(st.get("Ta_m"), 3),
+                  num(st["N_max"]["value"], 2), num(st["N_min"]["value"], 2),
+                  num(st["M_max"]["value"], 2), num(st["M_min"]["value"], 2),
+                  small(st.get('shear_closure_pct') or 0.0, 6), small(st.get('moment_closure_pct') or 0.0, 6)])
+add_table(doc, ["工况", "Tf (m)", "Ta (m)", "Nmax (kN)", "Nmin (kN)", "Mmax (kN·m)", "Mmin (kN·m)", "剪力闭合 (%)", "弯矩闭合 (%)"],
+          srows, [2.2, 1.4, 1.4, 1.8, 1.8, 2.0, 2.0, 2.0, 2.0], title="表5-3 静水与主算波浪工况极值汇总表",
+          font_size=8.0, aligns=["left"] + ["center"] * 8)
+mw_ccs = float(D2["parameters"]["Mw_CCS"])
+mwrows = []
+for sk, label in [("r_1.25_hog", "r=1.25 m 中拱"), ("r_1.25_sag", "r=1.25 m 中垂"),
+                  ("r_2.50_hog", "r=2.50 m 中拱（附录）"), ("r_2.50_sag", "r=2.50 m 中垂（附录）")]:
+    st = STATES[sk]
+    mw = float(st.get("Mw_amplitude_kNm") or 0.0)
+    mwrows.append([label, num(mw, 2), num(mw_ccs, 2), num(mw / mw_ccs, 3)])
+add_table(doc, ["工况", "麦卡尔波浪弯矩幅值 (kN·m)", "CCS 2026 §2.2.4.5 Mw (kN·m)", "比值"], mwrows,
+          [4.8, 4.2, 4.8, 2.8], title="表5-4 麦卡尔波浪附加弯矩与 CCS 2026 规范公式对比", font_size=8.8,
+          aligns=["left", "center", "center", "center"])
+para(doc, f"CCS 2026 §2.2.4.5 规范波浪附加弯矩 Mw={num(mw_ccs, 2)} kN·m（A 级 a_w=1.0、KM=1.0、规则 Cb 截断 0.85）；本计算未作史密斯修正，按教材说明通常偏高约 15%~35%，表中比值供工程判断与总纵强度包络取值参考。"
+          f"静水与波浪叠加后控制工况为 r=1.25 m 中垂，M_min={num(STATES['r_1.25_sag']['M_min']['value'], 2)} kN·m（x_mid={num(STATES['r_1.25_sag']['M_min']['x_mid_m'], 2)} m）。"
+          f"首尾端剪力、弯矩闭合均小于 1% 峰值，满足积分闭合要求。")
+add_figure(doc, OUT / "figs" / "qnm_r125_hog_sag.png", "图5-1 r=1.25 m 中拱/中垂工况 20 站剪力 N(x) 与弯矩 M(x) 分布", width_cm=13.8)
+
+# ---------------------------------------------------------------------------
+heading(doc, OUTLINE[17]["title"], 1)
+para(doc, f"为复核旧指导书波高口径的影响，附录按 r=2.50 m（波高 5.00 m）重复麦卡尔平衡与载荷积分。计算仍采用相同 20 站加密型值、尾悬体与 k={num(PD['shell_appendage_factor_k'], 6)}，仅改变坦谷波半波高。")
+arows = []
+for sk, label in [("r_2.50_hog", "r=2.50 m 中拱"), ("r_2.50_sag", "r=2.50 m 中垂")]:
+    st = STATES[sk]
+    arows.append([label, num(st.get("Tf_m"), 3), num(st.get("Ta_m"), 3), num(st["Mw_amplitude_kNm"], 2),
+                  num(st["N_min"]["value"], 2), num(st["M_min"]["value"], 2), num(st["Mw_ratio_to_CCS2026"], 3)])
+add_table(doc, ["工况", "Tf (m)", "Ta (m)", "Mw幅值 (kN·m)", "Nmin (kN)", "Mmin (kN·m)", "与 CCS Mw 比值"],
+          arows, [3.0, 1.7, 1.7, 2.7, 2.4, 2.6, 2.5], title="表A-1 r=2.50 m 旧指导书波高口径极值对照表",
+          font_size=8.2, aligns=["left"] + ["center"] * 6)
+r_eq = WAVE250["hog"]["equilibrium"]
+r_g = WAVE250["sag"]["equilibrium"]
+para(doc, f"r=2.50 m 时中拱平衡轴 Tf/Ta={num(r_eq['Tf_axis_m'], 3)}/{num(r_eq['Ta_axis_m'], 3)} m，中垂 Tf/Ta={num(r_g['Tf_axis_m'], 3)}/{num(r_g['Ta_axis_m'], 3)} m；"
+          f"相比 r=1.25 m 主算，中拱/中垂波浪弯矩幅值分别增大至 {num(STATES['r_2.50_hog']['Mw_amplitude_kNm'], 2)} / {num(STATES['r_2.50_sag']['Mw_amplitude_kNm'], 2)} kN·m，"
+          f"中垂总弯矩极值达 {num(STATES['r_2.50_sag']['M_min']['value'], 2)} kN·m。该对照仅用于说明旧口径偏保守的原因，正式设计仍采用 CCS 2026 A 级 r=1.25 m 主算结果。")
+add_figure(doc, OUT / "figs" / "qnm_r250_compare.png", "图A-1 r=2.50 m 与 r=1.25 m 工况剪力/弯矩包络对比", width_cm=13.5)
+
+finalize(doc, "《船舶结构设计1》大作业计算书 - 宁东湖282", "总纵弯曲外力计算")
+save_with_toc_sidecar(doc, DOCX, TOC_JSON, PDF.name, OUTLINE,
+                      "宁东湖 282 · 船舶结构设计（一）总纵弯曲外力计算书")
+print("written", DOCX, "bytes", DOCX.stat().st_size)

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Run R1-R4 gates in sequence and write an aggregate verify_report.json."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+RV = Path(__file__).resolve().parent
+GATES = [
+    ("R1", "r1_design1_gate.py"),
+    ("R2", "r2_structure_gate.py"),
+    ("R3", "r3_cad_gate.py"),
+    ("R4", "r4_doc_gate.py"),
+]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="ship-structure-studio composite verifier (R1-R4)")
+    ap.add_argument("--workspace", default=str(Path.cwd()))
+    ap.add_argument("--spec", default=None)
+    ap.add_argument("--offsets", default=None)
+    ap.add_argument("--out-dir", default=None)
+    ap.add_argument("--report-name", default="verify_report.json")
+    args = ap.parse_args(argv)
+
+    ws = Path(args.workspace).resolve()
+    out_dir = Path(args.out_dir).resolve() if args.out_dir else (ws / "output")
+    gate_dir = out_dir / "gates"
+    gate_dir.mkdir(parents=True, exist_ok=True)
+    spec = str(Path(args.spec).resolve()) if args.spec else str(ws / "work" / "ndh282_spec.json")
+    offsets = str(Path(args.offsets).resolve()) if args.offsets else str(ws / "work" / "ndh282_offsets_and_bonjean_ref.json")
+
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    results = []
+    t0 = time.time()
+    for name, script in GATES:
+        gate_out = gate_dir / f"{name.lower()}_report.json"
+        cmd = [sys.executable, str(RV / script), "--workspace", str(ws), "--spec", spec,
+               "--offsets", offsets, "--out-dir", str(out_dir), "--gate-out", str(gate_out)]
+        print(f"[verify_all] RUN {name}: {script}", flush=True)
+        proc = subprocess.run(cmd, env=env)
+        rec = {"gate": name, "script": script, "exit_code": proc.returncode,
+               "report": str(gate_out), "overall_pass": False}
+        if gate_out.exists():
+            try:
+                rep = json.loads(gate_out.read_text(encoding="utf-8"))
+                rec["overall_pass"] = bool(rep.get("overall_pass"))
+                rec["summary"] = rep.get("summary")
+            except Exception as exc:
+                rec["error"] = f"report parse error: {exc}"
+        results.append(rec)
+    all_pass = all(r["exit_code"] == 0 and r["overall_pass"] for r in results)
+    agg = {
+        "schema": "ship-structure-studio.verify_all.v1",
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "workspace": str(ws),
+        "out_dir": str(out_dir),
+        "elapsed_s": round(time.time() - t0, 1),
+        "overall_pass": all_pass,
+        "gates": results,
+    }
+    report_path = out_dir / args.report_name
+    report_path.write_text(json.dumps(agg, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[verify_all] overall_pass={all_pass}; report -> {report_path}")
+    return 0 if all_pass else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/ship-structure-studio/schemas/ship_structure_spec.schema.json",
+  "title": "Ship Structure Studio - General Inland Steel Ship Structural Spec",
+  "description": "Contract for main dimensions, material, framing, frames, structural geometry, loading and rule switches used by the ship-structure-studio pipeline. Derived from the audited ndh282_spec.json (v1.1.0-audited) and generalized for other ships.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "principal_dims",
+    "material",
+    "frame_system",
+    "structural_geometry",
+    "loading_departure_A",
+    "design_switches"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string"
+    },
+    "project": {
+      "type": "object",
+      "properties": {
+        "ship_name": {
+          "type": "string"
+        },
+        "ship_type": {
+          "type": "string"
+        },
+        "navigation_zone": {
+          "type": "string"
+        },
+        "load_case": {
+          "type": "string"
+        },
+        "rule_basis": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "principal_dims": {
+      "type": "object",
+      "required": [
+        "LOA_m",
+        "LPP_m",
+        "L_rule_m",
+        "B_m",
+        "D_m",
+        "d_design_m",
+        "camber_f_m",
+        "Cb_actual",
+        "Cb_rule_clamped"
+      ],
+      "properties": {
+        "LOA_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "LPP_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "L_rule_m": {
+          "type": "number",
+          "minimum": 20
+        },
+        "B_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "D_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "d_design_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "d_B_ref_m": {
+          "type": "number"
+        },
+        "camber_f_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "Cb_actual": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "Cb_rule_clamped": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "Cw": {
+          "type": "number"
+        },
+        "Cm": {
+          "type": "number"
+        },
+        "Cp": {
+          "type": "number"
+        },
+        "water_density_t_m3": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "g_m_s2": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "shell_appendage_factor_k": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "material": {
+      "type": "object",
+      "required": [
+        "ReH_MPa",
+        "K_factor",
+        "E_MPa",
+        "poisson"
+      ],
+      "properties": {
+        "ReH_MPa": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "K_factor": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "E_MPa": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "poisson": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+        }
+      },
+      "additionalProperties": true
+    },
+    "frame_system": {
+      "type": "object",
+      "required": [
+        "zones"
+      ],
+      "properties": {
+        "zones": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "fr_start",
+              "fr_end",
+              "spacing_mm",
+              "x_start_m",
+              "x_end_m"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "fr_start": {
+                "type": "number"
+              },
+              "fr_end": {
+                "type": "number"
+              },
+              "spacing_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "x_start_m": {
+                "type": "number"
+              },
+              "x_end_m": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "framing_type": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "compartments_from_ga": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "fr_start",
+          "fr_end"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "fr_start": {
+            "type": "number"
+          },
+          "fr_end": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "structural_geometry": {
+      "type": "object",
+      "properties": {
+        "inner_hull_half_breadth_m": {
+          "type": "number"
+        },
+        "cargo_hold_breadth_m": {
+          "type": "number"
+        },
+        "hatch_opening_width_m": {
+          "type": "number"
+        },
+        "hatch_coaming_straight_len_m": {
+          "type": "number"
+        },
+        "hatch_coaming_height_m": {
+          "type": "number"
+        },
+        "hatch_corner_radius_m": {
+          "type": "number"
+        },
+        "bilge_radius_m": {
+          "type": "number"
+        },
+        "db_height_design_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "wing_stringer_height_ga_mm": {
+          "type": "number"
+        },
+        "deckhouse": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "loading_departure_A": {
+      "type": "object",
+      "required": [
+        "items",
+        "total_weight_t",
+        "KG_total_m",
+        "Xg_mid_total_m"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "weight_t",
+              "KG_m",
+              "Xg_mid_m"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "weight_t": {
+                "type": "number",
+                "minimum": 0
+              },
+              "KG_m": {
+                "type": "number"
+              },
+              "Xg_mid_m": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "total_weight_t": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "KG_total_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "Xg_mid_total_m": {
+          "type": "number"
+        },
+        "hydro_ref_T451": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "design_switches": {
+      "type": "object",
+      "properties": {
+        "wave_half_height_primary_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "wave_half_height_appendix_compare_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "wave_length_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "bulk_stowage_factor_v_m3_t": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "bulk_repose_angle_deg": {
+          "type": "number"
+        },
+        "include_r250_comparison_appendix": {
+          "type": "boolean"
+        },
+        "include_2009_vs_2026_rule_comparison": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,113 @@
+<h1 align="center">Ship Structure Studio</h1>
+<h3 align="center">《船舶结构设计》课程设计 · 结构强度与规范制图自动化 Skill</h3>
+
+<p align="center">
+  <b>适用课程：船舶结构设计课程设计（《船舶结构设计 1》总纵弯曲外力 + 《船舶结构设计 2》船体结构规范设计与总纵强度校核）</b><br/>
+  主尺度/型值契约 → 20 站邦戎曲线与麦卡尔总纵外力 → CCS 2026（105 项构件 + 舯剖面模数/应力/屈曲 + 活公式 Excel）→ A2 中横剖面图 / A1 基本结构图 → 三份 DOCX/PDF 正式计算书 → R1–R4 复合验收（62 项全绿）
+</p>
+
+---
+
+## 适用课程与系列区分
+
+本技能专用于 **《船舶结构设计》课程设计（船体结构规范设计、总纵弯曲外力与结构图方向）**，与姊妹仓库 **《船舶设计原理》课程设计（[`ship-design-studio`](https://github.com/5777-wq/ship-design-studio)）** 相互独立、定位互补：
+
+| 课程 / 技能定位 | 仓库 | 核心覆盖内容 |
+|---|---|---|
+| **《船舶结构设计》课程设计（本仓库）** | **`ship-structure-studio`** | 《船舶结构设计 1》（邦戎曲线、静水/坦谷波麦卡尔法总纵载荷·剪力·弯矩）+ 《船舶结构设计 2》（**CCS《钢质内河船舶建造规范》（2026）** 105 项构件计算、全船中横剖面模数 `W0/I0/VD`/正应力/剪应力/屈曲校核、**A2 中横剖面图 & A1 基本结构图**、三份正式计算书） |
+| 《船舶设计原理》课程设计（姊妹仓库） | `ship-design-studio` | 船舶总体/初步设计：主尺度要素闭合、2×2 Lackenby 型线改造、静水力与初稳性、总体版型线图/总布置图/典型横剖面图、总体设计报告 |
+
+> **选型提示**：任务书给的是已定型船（型线图、总布置图、静水力/稳性资料），要求算总纵弯曲外力、按规范算船体构件尺寸、校核总纵强度并画中横剖面图与基本结构图，请用**本仓库**；如果任务书是从零定主尺度、画型线图与总布置图，请用姊妹仓库 `ship-design-studio`。
+
+---
+
+## 一句话安装（发给支持本地技能的桌面 Agent）
+
+```text
+帮我安装这个技能：https://github.com/5777-wq/ship-structure-studio
+```
+
+---
+
+## 实跑基准预览（宁东湖 282 · 55 m 级内河双底双舷散货船 · A 级航区满载出港）
+
+> 以下全部曲线、数据表、CAD 图纸与三份正式计算书均由本 Skill 从 `examples/` 确定性一键复现，经 `reviewers/verify_all.py`（`R1` 13 项 + `R2` 29 项 + `R3` 13 项 + `R4` 7 项 = **62/62 PASS**）验证通过。
+
+### 1. 《船舶结构设计 1》邦戎曲线与麦卡尔法载荷/剪力/弯矩曲线
+
+- 20 站加密邦戎曲线（0–10 站对比图纸最大误差 `< 1e-13%`）+ 2.80 m 尾悬体显式积分 + 坦谷波（主工况 `r=1.25 m` / 附录对比 `r=2.50 m`）
+- 静水极值：`M_s = -34,227.8 kN·m`（中垂）、`N_s = -3,202.7 kN`；波浪附加弯矩（`r=1.25 m`）：中拱 `+14,656.4` / 中垂 `-18,189.0 kN·m`
+
+![20 站邦戎曲线](./docs/demo/bonjean_20st.png)
+![载荷剪力弯矩曲线](./docs/demo/qnm_r125_hog_sag.png)
+
+### 2. 《船舶结构设计 2》CCS 2026 规范构件与总纵强度闭环
+
+- **105/105 构件 PASS**，活公式 Excel 5 表 130 公式零错误；
+- 规范最小要求：`W0 = 1,804.97 cm²·m`，`I0 = 2,421.82 cm²·m²`，`Mw_CCS = 10,887.74 kN·m`；
+- 实船全船舯剖面：`A = 4,807.56 cm²`，`z_n = 2.016 m`，`I = 18,523.97 cm²·m²`，等效甲板距 `V_D = 4.096 m`，`W_bottom = 9,187.33 cm²·m`，`W_deck(V_D) = 4,521.93 cm²·m`；
+- 静水/航行正应力与剪应力、9 项板格屈曲全部闭合通过。
+
+### 3. 原院风格 CAD 图纸（A2 中横剖面图 `1:50` + A1 基本结构图 `1:80`）
+
+- 10 层原院线宽线型体系、`HH-A1` / `JH-A2` 图框、严格 `gb2312` 零问号乱码、主结构 `≥1.5 mm` 拓扑零悬空、基本结构图首尾 `100%` 满铺横梁/实肋板、中横剖面 4 独立半剖 + 7 项原院详图（含 `Ⅰ–Ⅳ` 1:30、`旁桁材开孔图`、`A-A`、`B-B`、`1:3` 舷顶列板封底焊节点）。
+- **当前阶段说明**：CAD 自动生成已完成 V2 源码级重构（几何闭合与全船覆盖达标），但局部工程微细表达与手工审图质感仍在持续打磨优化中；交付重要课设/工程图纸前建议结合 AutoCAD 对局部节点标注与图面疏密做最终人工精修。
+
+![中横剖面图 A2 1:50](./docs/demo/midship_full.png)
+![中横剖面原院详图放大](./docs/demo/midship_details_zoom.png)
+![基本结构图 A1 1:80](./docs/demo/basic_full.png)
+
+### 4. 三份正式计算书与独立复核门禁
+
+| 门禁 | 校验范围 | 实测结果 |
+|---|---|---|
+| **`R1`** | 邦戎 0–10 站对照、静水/波浪平衡与剪力弯矩闭合、术语“邦戎曲线” | `13 / 13 PASS` |
+| **`R2`** | CCS 2026 105 项构件、舯剖面模数/`V_D`/应力/9 项屈曲、活公式 Excel 零错 | `29 / 29 PASS` |
+| **`R3`** | A2/A1 图幅、零 `DIMENSION`、严格 GB2312、1.5 mm 拓扑 0 悬空、首尾 100% 满铺、14 张切片 | `13 / 13 PASS` |
+| **`R4`** | 三份 DOCX/PDF 正式计算书、58/58 目录页码 0 误差、0 空白页、0 代码味泄漏 | `7 / 7 PASS` |
+
+---
+
+## 环境安装与一键运行
+
+要求 Python 3.10+（已用 Python 3.13 验证）：
+
+```bash
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+- **AutoCAD（可选）**：用于真实 `DWG 2018` + `monochrome.ctb` 矢量 PDF 导出，将 `accoreconsole` 加入 `PATH` 或设置环境变量 `ACCORE_CONSOLE`；无 AutoCAD 时加 `--no-autocad` 仅导出 DXF。
+- **Microsoft Word（可选）**：Windows 安装 Word + `pywin32` 用于两遍目录真值页码回写并导出 PDF；无 Word 时加 `--no-word`。
+
+### 快速离线沙箱复现（无需 AutoCAD / Word）
+
+```bash
+python scripts/run_pipeline.py \
+  --spec examples/ndh282_spec.json \
+  --offsets examples/ndh282_offsets_and_bonjean_ref.json \
+  --out-dir ./smoke_out \
+  --stages calc1,calc2,cad,verify_calc \
+  --no-autocad
+```
+
+### 全流程运行（计算 + CAD + 文档 + R1–R4 复合门禁）
+
+```bash
+python scripts/run_pipeline.py \
+  --spec examples/ndh282_spec.json \
+  --offsets examples/ndh282_offsets_and_bonjean_ref.json \
+  --out-dir ./studio_out \
+  --stages calc1,calc2,cad,doc,verify
+```
+
+---
+
+## 换船接入清单
+
+1. **新船契约**：参照 `schemas/ship_structure_spec.schema.json` 修改主尺度、肋距分区、分舱、重量重心与结构开关；
+2. **新型值与邦戎真源**：替换 `examples/ndh282_offsets_and_bonjean_ref.json`；若航区或规范版本变化，须复核波高与 `Cb` 截断规则；
+3. **实船 CAD 外轮廓与图框**：从新船总布置/型线 DWG 提取闭合矢量写入新的 `cad_source_extract.json` 并通过 `--cad-source` 指定；
+4. **原院详图模板**：如需替换节点样图，通过 `--cad-details` 指定新的 `cad_template_details_exact.json`；
+5. **固化文案替换**：船名、图号、比例与分舱标注目前按“宁东湖 282”配置，换船时需同步替换图框回填文本。
