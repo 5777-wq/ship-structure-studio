@@ -34,7 +34,7 @@ OUT = ROOT / "output"
 
 
 def _find_accore() -> Path:
-    env = os.environ.get("AUTOCAD_ACCORE")
+    env = os.environ.get("ACCORE_CONSOLE") or os.environ.get("AUTOCAD_ACCORE")
     if env and Path(env).exists():
         return Path(env)
     found = shutil.which("accoreconsole.exe")

@@ -133,7 +133,7 @@ def clean_assumption(key, text):
 
 
 def make_midship_detail_figures():
-    """由 M3 中横剖面图 A2 PDF 干净裁剪节点 A/B/C，输出两张无残边宽幅插图。"""
+    """由 V3 中横剖面图 A2 PDF 干净裁剪原院 1:30 节点 Ⅰ–Ⅳ 与 1:3 舷顶焊接/旁桁材/A-A 详图。"""
     import pymupdf
     from PIL import Image
     src = OUT / "中横剖面图-宁东湖282.pdf"
@@ -141,21 +141,25 @@ def make_midship_detail_figures():
     fig_dir.mkdir(parents=True, exist_ok=True)
     docp = pymupdf.open(str(src))
     pg = docp[0]
+
     def crop_mm(x0, y0, x1, y1, dpi=280):
         clip = pymupdf.Rect(x0 / 25.4 * 72.0, y0 / 25.4 * 72.0, x1 / 25.4 * 72.0, y1 / 25.4 * 72.0)
         pix = pg.get_pixmap(dpi=dpi, clip=clip, alpha=False)
         return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-    imgA = crop_mm(465.0, 12.0, 574.0, 106.0)
-    imgB = crop_mm(465.0, 111.0, 574.0, 193.0)
-    imgC = crop_mm(465.0, 219.0, 574.0, 311.0)
+
+    img_14 = crop_mm(340.0, 212.0, 466.0, 360.0)
+    img_sgaa = crop_mm(338.0, 46.0, 456.0, 200.0)
+    img_1to3 = crop_mm(484.0, 202.0, 574.0, 294.0)
     gap = 48
-    ab = Image.new("RGB", (imgA.width + imgB.width + gap, max(imgA.height, imgB.height)), (255, 255, 255))
-    ab.paste(imgA, (0, 0))
-    ab.paste(imgB, (imgA.width + gap, 0))
+    h_max = max(img_sgaa.height, img_1to3.height)
+    comb = Image.new("RGB", (img_sgaa.width + img_1to3.width + gap, h_max), (255, 255, 255))
+    comb.paste(img_sgaa, (0, (h_max - img_sgaa.height) // 2))
+    comb.paste(img_1to3, (img_sgaa.width + gap, (h_max - img_1to3.height) // 2))
+
     p_ab = fig_dir / "midship_nodes_AB.png"
     p_c = fig_dir / "midship_node_C.png"
-    ab.save(p_ab)
-    imgC.save(p_c)
+    img_14.save(p_ab)
+    comb.save(p_c)
     docp.close()
     return p_ab, p_c
 
@@ -463,8 +467,8 @@ para(doc, f"连续舱口纵向围板 P20：厚 {dfmt(p20.get('actual_mm') or p20
 para(doc, f"舱口端横梁 P25 选用 {profile_display(p25)}（W={dfmt(p25.get('W_actual_cm3'),2)} cm³≥{dfmt(p25.get('required_W_cm3'),2)}，I={dfmt(p25.get('I_actual_cm4'),2)} cm⁴≥{dfmt(p25.get('required_I_cm4'),2)}，u={dfmt(p25.get('utilization'),3)}）；"
           f"开口线外侧甲板强横梁 P26 为 {profile_display(p26)}（与强肋骨共面）；普通甲板横梁 P27 为 {profile_display(CM['P27_deck_beam_outside'])}（与舷侧普通肋骨相同）。")
 p_ab, p_c = make_midship_detail_figures()
-add_figure(doc, p_ab, "图6-1 节点 A（1:5）与节点 B（1:20）连接构造", width_cm=15.8, max_height_cm=9.5)
-add_figure(doc, p_c, "图6-2 节点 C（1:20）围板根部、甲板强横梁与内舷顶列板", width_cm=12.5, max_height_cm=10.5)
+add_figure(doc, p_ab, "图6-1 节点 Ⅰ～Ⅳ（1:30）梁肘板与舷侧纵桁连接详图", width_cm=13.5, max_height_cm=11.0)
+add_figure(doc, p_c, "图6-2 旁桁材开孔图（1:50）、A-A 剖面（1:20）与 1:3 舷顶列板焊接节点", width_cm=15.8, max_height_cm=10.5)
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[14]["title"], 1)

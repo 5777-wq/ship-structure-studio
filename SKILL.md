@@ -1,6 +1,6 @@
 ---
 name: ship-structure-studio
-description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环、A2/A1 原院风格 CAD（精确节点详图、严格 GB2312、1.5 mm 拓扑闭合、14 张高清切片）、三份正式 DOCX/PDF 计算书与目录真实页码回写，并内置 R1–R4 独立复核门禁。
+description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环、基于 Shapely 2D 拓扑内核与 6 份原院模板提纯块库的 A2/A1 三类船型原型 CAD 制图（0.05 mm 拓扑闭环、防穿底四叶斜桨、CB/T 325 10 图层、长仿宋堆叠分式）、三份正式 DOCX/PDF 计算书与目录真实页码回写，并内置 R1–R4 独立复核门禁。
 ---
 
 # ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill
@@ -29,11 +29,11 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
     ├── SKILL.md / README.md / requirements.txt / pyproject.toml
     ├── schemas/ship_structure_spec.schema.json
     ├── examples/  （4 份参考真源副本）
-    ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册）
+    ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册、全 6 模板 34 零件量化规范）
     ├── scripts/
     │   ├── run_pipeline.py       统一 CLI 总控
     │   ├── calc/                 calc_design1.py / plot_design1.py / profiles_db.py / calc_structure_2026.py / calc_midship_modulus.py
-    │   ├── cad/                  cad_common.py / cad_midship_struct.py / cad_basic_struct.py
+    │   ├── cad/                  cad_kernel.py（Shapely 内核与 0.05 mm 拓扑门禁）/ template_blocks.py（6 模板提纯块库）/ cad_components.py（C01–C34）/ archetypes/（3 套船型原型）/ cad_midship_struct.py / cad_basic_struct.py
     │   └── doc/                  doc_common.py / build_doc_*.py / export_pdf_toc.py
     └── reviewers/                verify_all.py + r1_design1_gate.py … r4_doc_gate.py
 
@@ -50,11 +50,15 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
 - 核心：105 项构件/限值逐项选型（W0/I0/Mw/Fw 按 2026 公式）；全船中横剖面 A、z_n、I、等效甲板距 VD、W_bottom、W_deck；静水/航行正应力与剪应力许用；9 项板格屈曲。
 - 红线：W0 = aK1K2L²B（L≥50 m，不是 2009 的 LBD 形式）；VD 必须按 §8.2.2.2 用于甲板模数；内舷顶/底列板 +1 mm；人孔边距 ≥ max(0.15h,150 mm)；不允许硬编码旧模板数值。
 
-### 阶段 3：cad — M3-V2 原院模板源码级 CAD 成图
-- 脚本：cad_midship_struct.py（A2 594×420，1:50）、cad_basic_struct.py（A1 841×594，1:80）。
-- 核心：10 个原院图层与线型；JH-A2 / HH-A1 图框与标题栏单元格居中；4 独立半剖 + 旁桁材开孔图 + A-A + Ⅰ–Ⅳ 1:30 精确原院详图 + 1:3 舷顶列板节点；三视图全船逐肋满铺与 3 段式线型样本规格栏。
-- 红线：全文本严格 GB2312（禁用非 GB2312 字符，如短横/圆圈加号/间隔点/上标 2/3 等）；零原生 DIMENSION；标注层 0 压结构线；主结构层 ≥1.5 mm 长线段 0 悬空（吸附阈值 0.15 mm）；首尾横梁/肋板覆盖率 ≥85%（参考实船达 100%）；图形/文字碰撞 0。
-- 导出：默认调用 AutoCAD accoreconsole（环境变量 ACCORE_CONSOLE 或 PATH）生成 DWG 2018 + monochrome.ctb 矢量 PDF；沙箱/无 CAD 可用 --no-autocad 仅产出 DXF 做快速校验。
+### 阶段 3：cad — V3 三层拓扑驱动原院级 CAD 成图（Shapely 内核 + 提纯块库 + 3 套原型）
+- 底座：
+  - `scripts/cad/cad_kernel.py`：基于 `shapely` 提供类 AutoCAD 的 `clip_segment_to_poly` / `trim_vertical_in_poly` / `trim_horizontal_in_poly` / `offset_strip_polygon` / `fillet_polygon` / `boolean_plate` / `flanged_bracket_geom` 与 `audit_topology_strict(tol_mm=0.05)`；原生 `SIMFANG.TTF` 长仿宋 (`width=0.67`) 与 **CB/T 325 10 图层**（粗 `0.30`/细 `0.13`/标注 `0.09`/中心 `0.05`）；支持 Windows 注册表自动定位 AutoCAD 2022–2026（零本机路径硬编码）。
+  - `scripts/cad/template_blocks.py` + `cad_components.py`：从 6 份南京海辉/南京泛洋原院模板（22,932 实体 + 11 块）提纯的 `B01–B10` / `C01–C34` 闭环块（含防穿底四叶斜桨、圆角平衡舵与同心圆弧底踵、`lianxi` 连续/间断箭头、板缝 `入`、布尔减 `R20` 孔折边肘板、布尔闭环 `CN-3` 纵骨切口、双向 `±45°` 剖面线 `1:3` 舷顶焊接详图、`1:20` 角隅板削斜焊缝等）。
+- 3 套跨船型语义原型（`scripts/cad/archetypes/`）：
+  - `archetype_1_hybrid.py`：纵底横舷混合骨架双壳船（默认由 `cad_midship_struct.py` / `cad_basic_struct.py` 驱动）；
+  - `archetype_2_longitudinal.py`：全纵骨架多货舱大船（适配 75–120 m 级三货舱球鼻艏大船，如 2 班宁高凤 586）；
+  - `archetype_3_transverse.py`：横骨架单层底单货舱船（含单桨桨窗、中/旁内龙骨、翼舱撑材与舭部 X 肘板）。
+- 红线：主结构线 0.05 mm 容差零断线/零飞线、螺旋桨/舵叶与船体多边形交集面积为 0（严禁穿底）、全文本零 `?` 乱码、三视图舱壁 0.000 mm 对齐；无 AutoCAD 时加 `--no-autocad` 仅导出 DXF。
 
 ### 阶段 4：doc — 三份正式计算书与 PDF 目录回写
 - 脚本：build_doc_design1.py / build_doc_structure.py / build_doc_modulus.py + export_pdf_toc.py（Windows Word COM）。
@@ -83,13 +87,13 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
       --stages calc1,calc2,cad,verify_calc \
       --no-autocad
 
-## 6. 换船接入指南
+## 6. 换船接入指南（适配 2 班 / 3 班 / 4 班及任意内河新船）
 
-1. **新契约**：按 schemas/ship_structure_spec.schema.json 填写主尺度、材料、肋位分区、舱室、结构几何与设计开关（或沿用 examples/ndh282_spec.json 并改数）。校核脚本对 L、B、D、Cb 等通用参数驱动，但若新船主尺度变化大，须重新核对适用规则域与肋位分布。
-2. **新型值/邦戎**：替换 examples/ndh282_offsets_and_bonjean_ref.json（保持 offsets / bonjean_pdf_0_to_10 / hydrostatics_T_ref 结构），calc_design1 会重新插值 20 站并积分。
-3. **新 DWG 轮廓提取**：将新船总布置/基本结构图转为 DXF 后，按 cad_source_extract.json 的键（side_hull_closed_mm、plan_half_breadth_mm、side_keel_profile_mm、frames_mm、deckhouse_side_closed_mm、nanjing_haihui_templates.frame_HH_A1/frame_JH_A2 等）提取闭合轮廓并校验端点闭合；--cad-source 可指向新文件。
-4. **原院节点详图**：如换模板，按 cad_template_details_exact.json 的 midship_details_real_mm 结构（每项含 bbox_real_mm 与带 layer 的 polylines）提取 Ⅰ–Ⅴ/旁桁材/A-A，--cad-details 指向新文件。
-5. **新船名/图号**：当前 CAD 脚本与文档脚本的图名/船名/图号为宁东湖 282 固化文本；换船时需在副本中替换图框回填与文件名（见 README 的换船检查表）。
+1. **选定船型原型**：根据新船骨架型式与货舱数，从 `scripts/cad/archetypes/` 选择最匹配的原型（混合骨架双壳 → 原型 1；75–120 m 全纵骨架多货舱大船如 2 班宁高凤 586 → 原型 2；横骨架单层底 → 原型 3）。
+2. **新契约**：按 `schemas/ship_structure_spec.schema.json` 填写主尺度、材料、肋距分区、舱室、结构几何与设计开关（校核脚本由主尺度与载荷参数驱动）。
+3. **新型值/邦戎**：替换 `examples/ndh282_offsets_and_bonjean_ref.json`（保持 `offsets / bonjean_pdf_0_to_10 / hydrostatics_T_ref` 结构），`calc_design1` 自动 20 站插值与麦卡尔法平衡积分。
+4. **新 DWG 轮廓提取**：将新船总布置/型线 DWG 转为 DXF 后，提取闭合外轮廓写入新的 `cad_source_extract.json` 并经 `--cad-source` 传入；`cad_kernel.py` 自动按船长/型深选择标准图幅比例并裁剪全部内部构件贴死外板。
+5. **原院详图与图框回填**：如需替换局部详图，通过 `--cad-details` 指定新的 `cad_template_details_exact.json`；同步更新船名、图号、班级与指导教师即可整套出图出书。
 
 ## 7. 工程红线与禁止事项
 
