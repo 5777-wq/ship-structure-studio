@@ -1,6 +1,6 @@
 ---
 name: ship-structure-studio
-description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环、基于 Shapely 2D 拓扑内核与 6 份原院模板提纯块库的 A2/A1 三类船型原型 CAD 制图（0.05 mm 拓扑闭环、防穿底四叶斜桨、CB/T 325 10 图层、长仿宋堆叠分式）、三份正式 DOCX/PDF 计算书与目录真实页码回写，并内置 R1–R4 独立复核门禁。
+description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环、双模式 CAD 成图（默认 V3 纯代码 Shapely 2D 拓扑内核 + 3 套语义原型；有原院 DWG/DXF 母图时优先 Plan 1 模板原地无损精改引擎，支持等比适配/零缩放平移、逐句柄替换、DIMENSION 显式覆写、正规 HH-A1/JH-A2 图框重绘与货舱纵底混骨改造）、参数化 M4 嵌图裁剪、三份正式 DOCX/PDF 计算书与目录真实页码回写，并内置 R1–R4 与可选 R3P Plan 1 反刷分门禁（几何保留率≥95%、旧船/AI/乱码/压字/压框/越界/单位正则）及多版本控制器。
 ---
 
 # ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill
@@ -28,14 +28,18 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
     ship-structure-studio/
     ├── SKILL.md / README.md / requirements.txt / pyproject.toml
     ├── schemas/ship_structure_spec.schema.json
-    ├── examples/  （4 份参考真源副本）
-    ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册、全 6 模板 34 零件量化规范）
+    ├── examples/  （4 份参考真源副本 + plan1_ndh282_config.json + m4_crop_layout.json）
+    ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册、全 6 模板 34 零件量化规范、
+    │               plan1_template_in_place_playbook.md、autocad2026_headless_playbook.md）
+    ├── docs/demo/ （V3 纯代码原型图 + Plan 1 v4 成品/母图对比/6 处特写 + PLAN1_DEMO_NOTES.md）
     ├── scripts/
-    │   ├── run_pipeline.py       统一 CLI 总控
+    │   ├── run_pipeline.py       统一 CLI 总控（--cad-mode code|template_in_place）
+    │   ├── version_ctl.py        通用多版本控制器（snapshot/verify/status/switch）
     │   ├── calc/                 calc_design1.py / plot_design1.py / profiles_db.py / calc_structure_2026.py / calc_midship_modulus.py
-    │   ├── cad/                  cad_kernel.py（Shapely 内核与 0.05 mm 拓扑门禁）/ template_blocks.py（6 模板提纯块库）/ cad_components.py（C01–C34）/ archetypes/（3 套船型原型）/ cad_midship_struct.py / cad_basic_struct.py
-    │   └── doc/                  doc_common.py / build_doc_*.py / export_pdf_toc.py
-    └── reviewers/                verify_all.py + r1_design1_gate.py … r4_doc_gate.py
+    │   ├── cad/                  V3 纯代码兜底：cad_kernel.py（Shapely 内核与 0.05 mm 拓扑门禁）/ template_blocks.py / cad_components.py / archetypes/ / cad_midship_struct.py / cad_basic_struct.py
+    │   ├── cad_plan1/            Plan 1 模板原地无损精改引擎：plan1_common.py / plan1_audit.py / run_plan1.py
+    │   └── doc/                  doc_common.py / build_doc_*.py / export_pdf_toc.py / m4_crops.py / make_m4_crops.py
+    └── reviewers/                verify_all.py + r1_design1_gate.py … r4_doc_gate.py + r3_plan1_gate.py（R3P，可选）
 
 ## 4. 五阶段 SOP（标准作业程序）
 
@@ -60,14 +64,26 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
   - `archetype_3_transverse.py`：横骨架单层底单货舱船（含单桨桨窗、中/旁内龙骨、翼舱撑材与舭部 X 肘板）。
 - 红线：主结构线 0.05 mm 容差零断线/零飞线、螺旋桨/舵叶与船体多边形交集面积为 0（严禁穿底）、全文本零 `?` 乱码、三视图舱壁 0.000 mm 对齐；无 AutoCAD 时加 `--no-autocad` 仅导出 DXF。
 
+#### 3B（推荐，有原院母图时）：Plan 1 模板原地无损精改引擎
+- 引擎与配置：`scripts/cad_plan1/{plan1_common,plan1_audit,run_plan1}.py` + `examples/plan1_ndh282_config.json`；图框模板取自 `examples/cad_source_extract.json` 的 `nanjing_haihui_templates`。
+- 两种入口：
+  - 直接：`python scripts/cad_plan1/run_plan1.py --template-midship <tpl_midship*.dxf> --template-basic <tpl_basic*.dxf> --config examples/plan1_ndh282_config.json --out-dir ./plan1_out [--accore <accoreconsole.exe>]`
+  - 流水线：`python scripts/run_pipeline.py --stages cad_plan1,doc,verify --cad-mode template_in_place --template-midship ... --template-basic ... --out-dir ./studio_out`
+- 引擎能力：主窗口聚类过滤（剔除远端孤块）→ 统一等比适配 / 零缩放平移（先缩放后平移，行向量矩阵）→ 逐句柄文本替换（MTEXT `width=0`、长仿宋统一切换、T 型材 `\A1;T{\H0.7x;\S…;}` 堆叠分式）→ DIMENSION 显式覆写 + `render()` + `*D` 匿名块文字位移（改插入点，不改 `text_midpoint`）→ 标签微移/下划线尾段裁齐 → 旧 paper layout 清空与未引用块可达性清理 → 正规 HH-A1/JH-A2 图框重绘（HH-A1 主要尺度上移 350 model mm、中心短线缩至 585.0）→ 可选货舱纵底混骨局部改造（`cargo_upgrade`：16 道 @1800 粗单点实肋板 + 5 道水密保留 + 4+4 根 @617 细双点纵骨 + 机舱 2 条 `中心线` y=±2450）→ AutoCAD 2026 无头 DWG/PDF 导出 + 250 DPI PNG。
+- 数据驱动：`plan1_ndh282_config.json` 包含 `window/transform/sheet/frame/frame_special/replace/delete_texts/dim/dim_block_moves/label_nudges/poly_trims/geom_delete/cargo_upgrade/add_texts/add_lines/audit/review_crops` 与顶层 `blacklists/unit_error_patterns`；换船只需换母图并改配置（详见 `references/plan1_template_in_place_playbook.md`）。
+- 审计：`plan1_audit.py` A01–A08（几何保留率≥95%、旧船/AI/乱码、文字互压/压框/越界、CCS key tokens、单位笔误正则如 `BL+\d{1,2}\.\d+ mm`、DIMENSION 块文字插入点碰撞、标题比例/禁写）；`reviewers/r3_plan1_gate.py`（R3P，P1.01–P1.10）追加 10 张 ≥240 DPI 切片与 `plan1_visual_checklist.json` 人工目检清单。
+- AutoCAD 要点：`CTAB Model` + `_UCS W`、按 `$PSTYLEMODE` 选 `monochrome.ctb/.stb`、**纯 ASCII 随机临时目录**、导出后校验 PDF 非空白；详见 `references/autocad2026_headless_playbook.md`。
+
 ### 阶段 4：doc — 三份正式计算书与 PDF 目录回写
 - 脚本：build_doc_design1.py / build_doc_structure.py / build_doc_modulus.py + export_pdf_toc.py（Windows Word COM）。
 - 核心：动态读取 M1/M2 JSON 与 M3/M4 插图；A4、页眉页脚 PAGE 域、目录两遍回写真实页码（误差 0）。
+- M4 嵌图参数化：`scripts/doc/make_m4_crops.py` + `examples/m4_crop_layout.json`（`v4_template_in_place` / `v3_code` 两套纸面裁剪框，可用 `--crop-layout auto|v4_template_in_place|v3_code`）；`build_doc_structure.py` 不再硬编码旧版详图坐标；doc 阶段自动先生成 4 张嵌图（midship_nodes_AB / midship_node_C / midship_crop_cargo / basic_full）。
 - 红线：正文/表格/图题零内部代号/源码键名泄漏；单位上标规范；--no-word 可跳过 Word COM 仅保留 DOCX 与目录占位。
 
 ### 阶段 5：verify — 独立复核门禁
 - 单阶段自检：run_pipeline.py 的 verify_calc 聚合关键数值并写入 verify_calc.json。
-- 完整门禁：reviewers/verify_all.py 依次运行 r1–r4 门禁并输出聚合 verify_report.json；任一失败退出码非 0。
+- 完整门禁：reviewers/verify_all.py 依次运行 r1–r4 门禁并输出聚合 verify_report.json；任一失败退出码非 0。提供 `--plan1-midship-template` 与 `--plan1-basic-template` 时自动追加 **R3P**（`r3_plan1_gate.py`，P1.01–P1.10，输出 `gates/r3p_report.json`）。
+- 版本控制：任何 `output/` 切换前必须先用 `python scripts/version_ctl.py snapshot <id> --from output --include ...` 登记快照并 `verify`；`switch <id>` 只接受已注册且 SHA-256 校验通过的快照（staging + 逐文件替换 + 自动备份 + 失败回滚），严禁未归档直接覆盖。
 
 ## 5. 一键运行
 
@@ -87,6 +103,33 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
       --stages calc1,calc2,cad,verify_calc \
       --no-autocad
 
+### Plan 1 模板原地精改（有原院母图 DXF 时推荐）
+
+    python scripts/cad_plan1/run_plan1.py \
+      --template-midship path/to/tpl_midship1.dxf \
+      --template-basic path/to/tpl_basic3.dxf \
+      --config examples/plan1_ndh282_config.json \
+      --out-dir ./plan1_out --accore "<accoreconsole.exe>"
+
+    python scripts/run_pipeline.py --stages cad_plan1,doc,verify --cad-mode template_in_place \
+      --template-midship path/to/tpl_midship1.dxf --template-basic path/to/tpl_basic3.dxf \
+      --out-dir ./studio_out
+
+    python reviewers/r3_plan1_gate.py --out-dir ./plan1_out \
+      --template-midship path/to/tpl_midship1.dxf --template-basic path/to/tpl_basic3.dxf
+
+## 5B. 多版本控制与交付红线（`scripts/version_ctl.py`）
+
+    python scripts/version_ctl.py snapshot v4 --from output --include "*.dxf" --include "*.dwg" --include "*.pdf" --include "*.png" --label "v4"
+    python scripts/version_ctl.py verify
+    python scripts/version_ctl.py status
+    python scripts/version_ctl.py switch v4 --dry-run
+    python scripts/version_ctl.py switch v4
+
+- 只有通过哈希校验的注册快照才能替换 `output/`；切换前自动备份被覆盖文件，切换后复核目标哈希，异常逐文件回滚。
+- 快照应同时覆盖 CAD 6 件、250 DPI PNG、M4 计算书与嵌图，做到 CAD + M4 原子切换。
+- 交付红线：严禁未归档直接覆盖 `output/`；严禁把本机路径写进脚本/文档；所有新增必须提供可复跑门禁报告。
+
 ## 6. 换船接入指南（适配 2 班 / 3 班 / 4 班及任意内河新船）
 
 1. **选定船型原型**：根据新船骨架型式与货舱数，从 `scripts/cad/archetypes/` 选择最匹配的原型（混合骨架双壳 → 原型 1；75–120 m 全纵骨架多货舱大船如 2 班宁高凤 586 → 原型 2；横骨架单层底 → 原型 3）。
@@ -94,6 +137,7 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
 3. **新型值/邦戎**：替换 `examples/ndh282_offsets_and_bonjean_ref.json`（保持 `offsets / bonjean_pdf_0_to_10 / hydrostatics_T_ref` 结构），`calc_design1` 自动 20 站插值与麦卡尔法平衡积分。
 4. **新 DWG 轮廓提取**：将新船总布置/型线 DWG 转为 DXF 后，提取闭合外轮廓写入新的 `cad_source_extract.json` 并经 `--cad-source` 传入；`cad_kernel.py` 自动按船长/型深选择标准图幅比例并裁剪全部内部构件贴死外板。
 5. **原院详图与图框回填**：如需替换局部详图，通过 `--cad-details` 指定新的 `cad_template_details_exact.json`；同步更新船名、图号、班级与指导教师即可整套出图出书。
+6. **有母图时走 Plan 1**：准备新船母图 `tpl_midship*.dxf` / `tpl_basic*.dxf`，复制 `examples/plan1_ndh282_config.json` 为新船配置（改 `window/transform/sheet/frame/replace/dim/cargo_upgrade/add_texts/audit/review_crops`），在 `examples/m4_crop_layout.json` 增加新布局；用 `run_plan1.py` + `r3_plan1_gate.py` 验证后经 `version_ctl.py` 登记。
 
 ## 7. 工程红线与禁止事项
 
@@ -102,3 +146,5 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
 - 严禁伪造/手填数值；确定性脚本必须能从输入重建全部结果。
 - 严禁在脚本/文档中写死本机绝对路径；所有路径经 CLI 参数或包内 examples 相对解析。
 - 交付前必须运行 verify_all 或至少 verify_calc，并保留 verify 报告。
+- Plan 1 模式必须跑 `plan1_audit`(A01–A08) 与 `r3_plan1_gate.py`(P1.01–P1.10)，并逐张目视 `plan1_review_crops/` 与 `plan1_visual_checklist.json`；PDF 文本抽不到的矢量尺寸字（如 308.5 / R200）必须靠 300 DPI 特写复核。
+- 图纸比例必须与真实打印图幅一致（如中横按 A2·1:60 出图则标题栏写 1:60）；所有规格/板厚/模数从审定 JSON 派生，单位用词（`BL+5130 mm` 而非 `BL+5.13 mm`）由审计正则拦截。

@@ -133,34 +133,25 @@ def clean_assumption(key, text):
 
 
 def make_midship_detail_figures():
-    """由 V3 中横剖面图 A2 PDF 干净裁剪原院 1:30 节点 Ⅰ–Ⅳ 与 1:3 舷顶焊接/旁桁材/A-A 详图。"""
-    import pymupdf
-    from PIL import Image
+    """按 examples/m4_crop_layout.json 的当前版式（auto 识别 v4_template_in_place / v3_code）裁剪中横详图。
+
+    Ⅰ~Ⅳ 节点与 旁桁材开孔+A-A / 1:3 舷顶焊接的组合由配置驱动，不再硬编码旧版纸面坐标。
+    """
+    from m4_crops import load_layout, render_from_pdf
     src = OUT / "中横剖面图-宁东湖282.pdf"
     fig_dir = OUT / "figs_m4"
     fig_dir.mkdir(parents=True, exist_ok=True)
-    docp = pymupdf.open(str(src))
-    pg = docp[0]
-
-    def crop_mm(x0, y0, x1, y1, dpi=280):
-        clip = pymupdf.Rect(x0 / 25.4 * 72.0, y0 / 25.4 * 72.0, x1 / 25.4 * 72.0, y1 / 25.4 * 72.0)
-        pix = pg.get_pixmap(dpi=dpi, clip=clip, alpha=False)
-        return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-
-    img_14 = crop_mm(340.0, 212.0, 466.0, 360.0)
-    img_sgaa = crop_mm(338.0, 46.0, 456.0, 200.0)
-    img_1to3 = crop_mm(484.0, 202.0, 574.0, 294.0)
-    gap = 48
-    h_max = max(img_sgaa.height, img_1to3.height)
-    comb = Image.new("RGB", (img_sgaa.width + img_1to3.width + gap, h_max), (255, 255, 255))
-    comb.paste(img_sgaa, (0, (h_max - img_sgaa.height) // 2))
-    comb.paste(img_1to3, (img_sgaa.width + gap, (h_max - img_1to3.height) // 2))
-
+    layout_cfg, _sel = load_layout(OUT)
     p_ab = fig_dir / "midship_nodes_AB.png"
     p_c = fig_dir / "midship_node_C.png"
-    img_14.save(p_ab)
-    comb.save(p_c)
-    docp.close()
+    for spec_name, dst, legacy_boxes in (
+        ("midship_nodes_AB", p_ab, [[340.0, 212.0, 466.0, 360.0]]),
+        ("midship_node_C", p_c, [[338.0, 46.0, 456.0, 200.0], [484.0, 202.0, 574.0, 294.0]]),
+    ):
+        spec = layout_cfg.get(spec_name) or {"boxes": legacy_boxes, "dpi": 280, "gap_px": 48}
+        im = render_from_pdf(src, spec)
+        if im is not None:
+            im.save(dst)
     return p_ab, p_c
 
 

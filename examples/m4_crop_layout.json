@@ -1,0 +1,116 @@
+{
+  "schema": "ship-structure-studio.m4_crop_layout.v1",
+  "note": "All boxes are paper mm with TOP-LEFT origin (PyMuPDF page coordinates). v4_template_in_place = JH-A2 1:60 Plan 1 layout; v3_code = legacy V3 Shapely archetype layout. Selection order: CLI --layout > env M4_CROP_LAYOUT > auto (cad_versions/version_manifest.json active_output_version or presence of plan1_audit_report.json) > v3_code.",
+  "layouts": {
+    "v4_template_in_place": {
+      "midship_nodes_AB": {
+        "boxes": [
+          [
+            264,
+            224,
+            404,
+            376
+          ]
+        ],
+        "dpi": 280,
+        "combine": "single"
+      },
+      "midship_node_C": {
+        "boxes": [
+          [
+            458,
+            121,
+            560,
+            240
+          ],
+          [
+            506,
+            244,
+            588,
+            338
+          ]
+        ],
+        "dpi": 280,
+        "combine": "hstack",
+        "gap_px": 24
+      },
+      "midship_crop_cargo": {
+        "boxes": [
+          [
+            57.0,
+            15,
+            250,
+            206
+          ],
+          [
+            256,
+            15,
+            452,
+            206
+          ]
+        ],
+        "dpi": 240,
+        "combine": "hstack",
+        "gap_px": 24
+      },
+      "basic_full": {
+        "mode": "copy_png"
+      }
+    },
+    "v3_code": {
+      "midship_nodes_AB": {
+        "boxes": [
+          [
+            340,
+            212,
+            466,
+            360
+          ]
+        ],
+        "dpi": 280,
+        "combine": "single"
+      },
+      "midship_node_C": {
+        "boxes": [
+          [
+            338,
+            46,
+            456,
+            200
+          ],
+          [
+            484,
+            202,
+            574,
+            294
+          ]
+        ],
+        "dpi": 280,
+        "combine": "hstack",
+        "gap_px": 48
+      },
+      "midship_crop_cargo": {
+        "boxes": [
+          [
+            68,
+            16,
+            190,
+            178
+          ],
+          [
+            256,
+            16,
+            378,
+            178
+          ]
+        ],
+        "dpi": 260,
+        "combine": "hstack",
+        "gap_px": 48
+      },
+      "basic_full": {
+        "mode": "copy_png"
+      }
+    }
+  }
+}

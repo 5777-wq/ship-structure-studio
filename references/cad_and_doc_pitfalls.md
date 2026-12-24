@@ -45,3 +45,18 @@
 - 每次运行门禁的输出 JSON 必须留存；结论只相信门禁文件与原始证据，不相信口头描述。
 - 严禁触碰已通过阶段（M1–M4）的成品文件来“顺手修复”；需变更下游副本时先确保不覆盖原始资产。
 - 所有路径使用相对路径或 CLI 参数解析，不在脚本、文档、示例 JSON 中写死本机绝对路径。
+
+## 7. Plan 1 原院模板原地精改与复验返修（v4）
+
+- **只保留主窗口**：母图 DXF 常混入远端孤块（如 44 个 lianxi 块引用、空 MTEXT、RAY）；按实体中心聚类/窗口过滤，绝不按长度硬删结构线。
+- **矩阵顺序（ezdxf 行向量）**：`Matrix44.scale(k) @ Matrix44.translate(tx-k*x0, ty-k*y0)`；写反会把平移也缩放，内容飞出图框。
+- **DIMENSION**：缩放后所有尺寸必须显式 `dxf.text` 覆写并 `render()`；要挪尺寸文字不能设 `text_midpoint`（会被 render 重算回去），应改 `*D…` 匿名块内 MTEXT/TEXT 插入点；要隐藏某跨把 `text` 设为单空格再 render。
+- **MTEXT 换行与字体**：新规格比旧值长会触发原固定列宽换行 → 置 `dxf.width=0`；T 型材用原院堆叠分式；替换文本统一切 `长仿宋`（旧 hztxt 可能没有 `×`/`Φ` 而出现方框）。旧槽钢 `[36a`/`[36` 的截面小图标是 3 条标注层折线，需一并删除。
+- **块清理**：ezdxf 1.4 没有 `BlocksSection.purge()`；`delete_block` 可能因嵌套孤块（未引用父块引用子块）漏删 → 从 ModelSpace 可达性反向递归裁剪。旧 paper layout 必须清空。
+- **尺寸链自洽**：#26 竖向 700+1200+1200+1000+1030=5130（+围板1000=6130，5130 与 1200 同点需左移）；底部按 B/2=4920=1220+1850+1850 重排并隐藏多余跨；617/2=308.5；A/B 剖切字母不压数字。
+- **压线/尾段**：用 PDF 真实 span 边界定量微移标签（如值列 +220..350、350×12+FB100×12 +700、L125×80×8 (+100,+220)、308.5 (+450,-50)）；LWPOLYLINE 下划线比文字多出的尾段裁齐。
+- **标题与摘要**：打印比例必须与标题栏一致（A2·1:60）；6 行模数摘要 1.8 mm、起点 408.4 mm、行距 2.63 mm；HH-A1 主要尺度标题上移 350 model mm 并把图框中心短线缩到 585.0；删除底部微缩肋位标尺。
+- **单位笔误**：`BL+5.13 mm` 应为 `BL+5130 mm`，用正则 `BL\+\d{1,2}\.\d+\s*mm` 审计；PDF 抽不到矢量尺寸字/堆叠分式，必须 300 DPI 特写目检（R3P 自动生成 10 张 + 人工清单）。
+- **AutoCAD 2026 无头**：`CTAB Model` + `_UCS W`；`$PSTYLEMODE`=1 用 `monochrome.ctb`、=0 用 `monochrome.stb`；随机纯 ASCII 临时目录防 2 KB 空白 PDF/裁剪错位；导出后校验 PDF 图元/文本非空。详见 `references/autocad2026_headless_playbook.md`。
+- **多版本**：`scripts/version_ctl.py snapshot/verify/status/switch`，未归档严禁覆盖 `output/`，切换需 staging + 哈希复核 + 失败回滚。
+- 完整流程见 `references/plan1_template_in_place_playbook.md`；示例与三种捷径避坑见 `docs/demo/PLAN1_DEMO_NOTES.md`。

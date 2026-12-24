@@ -3,7 +3,7 @@
 
 <p align="center">
   <b>适用课程：船舶结构设计课程设计（《船舶结构设计 1》总纵弯曲外力 + 《船舶结构设计 2》船体结构规范设计与总纵强度校核）</b><br/>
-  主尺度/型值契约 → 20 站邦戎曲线与麦卡尔总纵外力 → CCS 2026（105 项构件 + 舯剖面模数/应力/屈曲 + 活公式 Excel）→ A2 中横剖面图 / A1 基本结构图 → 三份 DOCX/PDF 正式计算书 → R1–R4 复合验收（62 项全绿）
+  主尺度/型值契约 → 20 站邦戎曲线与麦卡尔总纵外力 → CCS 2026（105 项构件 + 舯剖面模数/应力/屈曲 + 活公式 Excel）→ A2 中横剖面图 / A1 基本结构图 → 三份 DOCX/PDF 正式计算书 → R1–R4 复合验收（62 项全绿）+ 可选 R3P Plan 1 反刷分门禁（10 项）
 </p>
 
 ---
@@ -66,7 +66,24 @@
 ![原型 2 全纵骨架大船基本结构图](./docs/demo/arch2_basic_full.png)
 ![原型 3 横骨架单层底横剖面图](./docs/demo/arch3_midship_full.png)
 
-### 4. 三份正式计算书与独立复核门禁
+### 4. 双模式 CAD：Plan 1 原院模板原地无损精改（v4，用户复验返修版）
+
+> 有原院高质量 DWG/DXF 母图时，本仓库新增 `scripts/cad_plan1/` 通用引擎：保留母图主窗口结构几何 ≥95%（实测中横 99.38% / 基本 99.84%），逐句柄替换为宁东湖 282 CCS 2026 真值并重绘正规 HH-A1/JH-A2 图框。V3.2 纯代码 Shapely 三原型保留为无母图兜底（`--cad-mode code`，默认向后兼容）。
+
+![中横剖面图（Plan 1 v4）](./docs/demo/plan1_midship_full.png)
+![基本结构图（Plan 1 v4）](./docs/demo/plan1_basic_full.png)
+![中横：原院母图 vs 成品](./docs/demo/plan1_midship_tpl_vs_ours.png)
+![基本：原院母图 vs 成品](./docs/demo/plan1_basic_tpl_vs_ours.png)
+![6 处 300 DPI 特写复核](./docs/demo/plan1_zooms_verify.png)
+
+- **中横**（JH-A2，NDH282-110-04）：母图为 A1·1:50，无法物理装入 A2 内框；按用户确认/复验按 **A2·1:60** 出图（统一等比适配 0.885，标题栏比例 1:60）；#26 竖向链 `700+1200+1200+1000+1030=5130`（+1000=6130）、底部链重排为 `610 / 1220+1850+1850=4920`、A-A `308.5`、右上 6 行模数摘要放大 1.8 mm、压线文字微移与下划线尾段裁齐；旧槽钢图标与旧 `*D` 块已清。
+- **基本**（HH-A1，NDH282-110-03，1:80 零缩放）：7 个规范舱室名（补“货舱”删“锚链舱”）；货舱口 7400×29500 R900；三段规格表 CCS 2026 全替换；舱底货舱纵底混骨局部改造（16 道 @1800 粗单点实肋板 + 5 道水密 + 4+4 根 @617 细双点纵骨；机舱 2 条 `中心线` y=±2450）；主要尺度标题上移、中心短线缩短、删除底部微缩标尺、`双桨双舵 y=±2450` 移到舱外留白并引线指向；单位 `BL+5130 mm` 由正则锁定。
+- **门禁**：`reviewers/r3_plan1_gate.py`（P1.01–P1.10）提供 R3P 反刷分门禁：几何保留率 ≥95%、旧船/AI/乱码黑名单、文字互压/压框/越界、CCS key tokens、单位笔误正则、DIMENSION 块文字碰撞、标题比例/禁写、10 张 ≥240 DPI 特写 + 人工目检清单；`verify_all.py --plan1-midship-template ... --plan1-basic-template ...` 自动追加 R3P。
+- **版本控制**：`scripts/version_ctl.py`（snapshot / verify / status / switch）：任何 `output/` 切换必须先有注册快照并 SHA-256 校验，staging + 逐文件替换 + 失败自动回滚。
+- **避坑必读**：[Plan 1 原地精改实操手册](./references/plan1_template_in_place_playbook.md)、[AutoCAD 2026 无头出图防坑规范](./references/autocad2026_headless_playbook.md)、[示例说明与三种捷径避坑](./docs/demo/PLAN1_DEMO_NOTES.md)。
+
+### 5. 三份正式计算书与独立复核门禁
+
 
 | 门禁 | 校验范围 | 实测结果 |
 |---|---|---|
@@ -74,6 +91,7 @@
 | **`R2`** | CCS 2026 105 项构件、舯剖面模数/`V_D`/应力/9 项屈曲、活公式 Excel 零错 | `29 / 29 PASS` |
 | **`R3`** | A2/A1 图幅、零 `DIMENSION`、严格 GB2312、1.5 mm 拓扑 0 悬空、首尾 100% 满铺、14 张切片 | `13 / 13 PASS` |
 | **`R4`** | 三份 DOCX/PDF 正式计算书、58/58 目录页码 0 误差、0 空白页、0 代码味泄漏 | `7 / 7 PASS` |
+| **`R3P`（可选）** | Plan 1 模板原地精改：几何保留率≥95%、旧船/AI/乱码、压字/压框/越界、单位正则、DIMENSION 碰撞、CCS 关键规格与模数、标题比例、10 张特写+人工目检清单 | `10 / 10 PASS`（v4） |
 
 ---
 
@@ -101,6 +119,22 @@ python scripts/run_pipeline.py \
   --no-autocad
 ```
 
+### Plan 1 模板原地精改（需自备原院母图 DXF）
+
+```bash
+# 单独运行 Plan 1 引擎（构建两张图 → AutoCAD 导出 DWG/PDF → 250 DPI PNG → A01–A08 审计）
+python scripts/cad_plan1/run_plan1.py \
+  --template-midship path/to/tpl_midship1.dxf \
+  --template-basic path/to/tpl_basic3.dxf \
+  --config examples/plan1_ndh282_config.json \
+  --out-dir ./plan1_out --accore "<accoreconsole.exe>"
+
+# 流水线模板模式（自动生成 M4 嵌图/文档 + R3P 门禁）
+python scripts/run_pipeline.py --stages cad_plan1,doc,verify --cad-mode template_in_place \
+  --template-midship path/to/tpl_midship1.dxf --template-basic path/to/tpl_basic3.dxf \
+  --out-dir ./studio_out
+```
+
 ### 全流程运行（计算 + CAD + 文档 + R1–R4 复合门禁）
 
 ```bash
@@ -120,3 +154,4 @@ python scripts/run_pipeline.py \
 3. **实船 CAD 外轮廓与图框**：从新船总布置/型线 DWG 提取闭合矢量写入新的 `cad_source_extract.json` 并通过 `--cad-source` 指定；
 4. **原院详图模板**：如需替换节点样图，通过 `--cad-details` 指定新的 `cad_template_details_exact.json`；
 5. **固化文案替换**：船名、图号、比例与分舱标注目前按“宁东湖 282”配置，换船时需同步替换图框回填文本。
+6. **Plan 1 模板模式**：复制 `examples/plan1_ndh282_config.json` 与 `examples/m4_crop_layout.json` 为新船配置（改主窗口、变换、映射、尺寸、新增文本、审计 key_tokens 与裁剪框）；经 `r3_plan1_gate.py` 与 `version_ctl.py` 验收归档。
