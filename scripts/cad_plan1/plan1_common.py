@@ -461,13 +461,15 @@ def draw_formal_frame(msp, sheet_cfg: dict, frame_cfg: dict, tpl: dict, special:
         _frame_text(msp, S, x, y, txt, h, layer="图框", align="center", wf=0.72)
     dims = frame_cfg.get("dims", {})
     ship = frame_cfg.get("ship_name", "")
+    class_name = frame_cfg.get("class_name", "船海1班")
+    advisor = frame_cfg.get("advisor", "指导教师")
     if key == "frame_HH_A1":
         _frame_text(msp, S, 55.0, 578.0, frame_cfg.get("drawing_no", ""), 4.6, "文字", "center")
         _frame_text(msp, S, 740.6, 42.0, frame_cfg.get("drawing_title", ""), 6.6, "文字", "center")
         _frame_text(msp, S, 822.2, 30.1, frame_cfg.get("scale_text", ""), 3.2, "文字", "center")
         _frame_text(msp, S, 741.0, 54.5, ship, 3.4, "文字", "center")
-        _frame_text(msp, S, 676.0, 32.5, "船海1班", 2.35, "文字", "center")
-        _frame_text(msp, S, 676.0, 22.5, "指导教师", 2.35, "文字", "center")
+        _frame_text(msp, S, 676.0, 32.5, class_name, 2.35, "文字", "center")
+        _frame_text(msp, S, 676.0, 22.5, advisor, 2.35, "文字", "center")
         rows = [("总长 LOA", "LOA"), ("垂线间长 LPP", "LPP"), ("型宽 B", "B"), ("型深 D", "D"),
                 ("吃水 d", "d"), ("肋距 s", "s"), ("梁拱 f", "f")]
         ys = [569.9, 559.5, 550.3, 540.3, 530.6, 519.6, 509.3]
@@ -479,8 +481,8 @@ def draw_formal_frame(msp, sheet_cfg: dict, frame_cfg: dict, tpl: dict, special:
         _frame_text(msp, S, 494.0, 43.0, frame_cfg.get("drawing_title", ""), 6.2, "文字", "center")
         _frame_text(msp, S, 575.2, 30.1, frame_cfg.get("scale_text", ""), 3.0, "文字", "center")
         _frame_text(msp, S, 494.0, 55.0, ship, 3.3, "文字", "center")
-        _frame_text(msp, S, 424.0, 32.5, "船海1班", 2.25, "文字", "center")
-        _frame_text(msp, S, 424.0, 22.5, "指导教师", 2.25, "文字", "center")
+        _frame_text(msp, S, 424.0, 32.5, class_name, 2.25, "文字", "center")
+        _frame_text(msp, S, 424.0, 22.5, advisor, 2.25, "文字", "center")
         rows = [("总长 LOA", "LOA"), ("垂线间长 LPP", "LPP"), ("型宽 B", "B"), ("型深 D", "D"),
                 ("吃水 d", "d"), ("肋距 s", "s"), ("梁拱 f", "f")]
         ys = [381.0, 370.1, 359.4, 348.0, 336.7, 325.7, 314.8]

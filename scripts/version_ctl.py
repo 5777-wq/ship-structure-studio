@@ -4,6 +4,8 @@
 
 Rules: output/ is only replaced from a registered, SHA-256 verified snapshot; switching stages all
 files first, backs up what it overwrites, verifies after replacement and rolls back on failure.
+Uses standalone schema `ship-structure-studio.version_ctl.v1` (entries store `storage_path`
+relative to `--registry`; do not point `--registry` at an unrelated `cad_versions_v1` manifest).
 
 Usage (from project root):
   python scripts/version_ctl.py status
@@ -44,7 +46,15 @@ def manifest_path(registry: Path) -> Path:
 def load_manifest(registry: Path) -> dict:
     mp = manifest_path(registry)
     if mp.exists():
-        return json.loads(mp.read_text(encoding="utf-8"))
+        man = json.loads(mp.read_text(encoding="utf-8"))
+        schema = man.get("schema")
+        if schema != "ship-structure-studio.version_ctl.v1":
+            raise SystemExit(
+                f"[version_ctl] incompatible manifest schema {schema!r} at {mp}; "
+                "expected 'ship-structure-studio.version_ctl.v1' (entries require 'storage_path'). "
+                "Use a separate --registry directory or the workspace's own version script."
+            )
+        return man
     return {"schema": "ship-structure-studio.version_ctl.v1", "active": None, "versions": {}}
 
 

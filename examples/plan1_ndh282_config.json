@@ -194,6 +194,8 @@
     "drawing_title": "中横剖面图",
     "scale_text": "1:60",
     "ship_name": "宁东湖 282",
+    "class_name": "船海1班",
+    "advisor": "指导教师",
     "dims": {
      "LOA": "58.80 m",
      "LPP": "55.00 m",
@@ -584,6 +586,8 @@
     "drawing_title": "基本结构图",
     "scale_text": "1:80",
     "ship_name": "宁东湖 282",
+    "class_name": "船海1班",
+    "advisor": "指导教师",
     "dims": {
      "LOA": "58.80 m",
      "LPP": "55.00 m",
