@@ -68,7 +68,7 @@
 
 ### 4. 四模式 CAD：v6 原地拓扑精修（推荐）、v5-R2、v4 与 V3.2
 
-> **当前推荐路线（有原院母图时）**：使用 **`scripts/cad_v6/`（`--cad-mode template_surgical`）+ `reviewers/r3_v6_surgical_gate.py`（`R3V6`）**。`v6` 直接在 `cad_plan1`（v4）输出上做原地手术式精修，**零区域清空、零重画外轮廓**，保留 95%+ 原院跑道形人孔、弯趾减重孔、双层甲板室、细箭头与原生 `DIMENSION` 样式（基本图 PDF 矢量图元 `26,878`），并通过语义定位解析全部 `cad_plan1` 新建实体；同时保留 `v5-R2`（`template_topology_fixed`）、`v4`（`template_in_place`）与 `V3.2` 纯代码 Shapely 三原型（`code`，默认兜底）。
+> **当前推荐路线（有原院母图时）**：使用 **`scripts/cad_v6/`（`--cad-mode template_surgical`）+ `reviewers/r3_v6_surgical_gate.py`（`R3V6`）**。`v6` 直接在 `cad_plan1`（v4）输出上做原地手术式精修，**零区域清空、零重画外轮廓**，保留 95%+ 原院跑道形人孔、弯趾减重孔、双层甲板室、细箭头与原生 `DIMENSION` 样式（基本图 PDF 矢量图元 `27,030`），并通过语义定位解析全部 `cad_plan1` 新建实体；**v1.2.1（V7 精修同步）** 已将货舱口精确修正为 `29500×7400`（四角同心 `4×R900 / 4×R1350`、`R800=0`、单条 `细实线` 对角线及随动引线）、统一 `$INSUNITS=4` 并消除全图上标 `²`，同步修正 `§2.2.1.1` 与主机基座 `8.5 mm` 口径；同时保留 `v5-R2`（`template_topology_fixed`）、`v4`（`template_in_place`）与 `V3.2` 纯代码 Shapely 三原型（`code`，默认兜底）。
 
 ![中横剖面图（v6 原地精修）](./docs/demo/v6_midship_full.png)
 ![基本结构图（v6 原地精修）](./docs/demo/v6_basic_full.png)

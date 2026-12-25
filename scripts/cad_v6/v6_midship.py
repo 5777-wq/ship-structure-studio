@@ -471,6 +471,19 @@ def build_midship(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None)
     for e in tb_ents:
         msp.delete_entity(e)
 
+    # V7 standards: $INSUNITS=4 (mm) and zero superscript ² (cm² -> cm2)
+    doc.header["$INSUNITS"] = 4
+    sup2_replaced = 0
+    for e in msp:
+        if e.dxftype() == "TEXT" and "²" in e.dxf.text:
+            e.dxf.text = e.dxf.text.replace("²", "2")
+            sup2_replaced += 1
+        elif e.dxftype() == "MTEXT" and "²" in e.text:
+            e.text = e.text.replace("²", "2")
+            sup2_replaced += 1
+    log["insunits"] = 4
+    log["sup2_replaced"] = sup2_replaced
+
     log["semantic_matches"] = {
         "summary_lines": len(summary_ents),
         "dim_table_texts": len(dim_tbl_ents),

@@ -1429,9 +1429,9 @@ def main():
     D_spec = float(spec["principal_dims"]["D_m"])
     assert abs(L_spec - L) < 1e-9 and abs(B_spec - B) < 1e-9 and abs(D_spec - D) < 1e-9
 
-    add_limit_check(comps, "G01_L_over_D", "长深比 L/D", "一般规定与布置校核", "§8.1.2.1 / §2.1.1",
+    add_limit_check(comps, "G01_L_over_D", "长深比 L/D", "一般规定与布置校核", "§8.1.2.1 / §2.2.1.1",
                     "L/D ≤ 25", {"L_m": L, "D_m": D}, L / D, 25.0, "max", "-")
-    add_limit_check(comps, "G02_B_over_D", "宽深比 B/D", "一般规定与布置校核", "§8.1.2.1 / §2.1.1",
+    add_limit_check(comps, "G02_B_over_D", "宽深比 B/D", "一般规定与布置校核", "§8.1.2.1 / §2.2.1.1",
                     "B/D ≤ 4.0", {"B_m": B, "D_m": D}, B / D, 4.0, "max", "-")
     add_limit_check(comps, "G03_cargo_hold_len", "单个货舱长度", "一般规定与布置校核", "§8.1.2.6",
                     "单舱≤45m；货舱总长≥0.65L（本船既有实船布置 31.2m=0.567L）",

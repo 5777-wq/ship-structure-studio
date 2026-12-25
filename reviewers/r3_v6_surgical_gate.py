@@ -215,10 +215,51 @@ def main(argv=None) -> int:
             f"dup385A9={dup_385a9} leaders={leaders_ok} oval={oval_ok} specs={specs_ok} sum_n={len(sum_ys)} tb_left={tb_left_m}",
         )
 
-        # V6.04 basic hatch, Fr46 & hull
+        # V6.04 basic hatch, Fr46 & hull (incl. V7 exact 29500x7400 + single diagonal)
+        import math
         barcs = [e for e in bmsp if e.dxftype() == "ARC"]
-        r900 = sum(1 for e in barcs if abs(e.dxf.radius - 900.0) < 1.0)
-        r1350 = sum(1 for e in barcs if abs(e.dxf.radius - 1350.0) < 1.0)
+        exp_centers = {
+            (21549.9, 28330.7), (49249.9, 28330.7),
+            (21549.9, 22730.7), (49249.9, 22730.7),
+        }
+        r900_arcs = [e for e in barcs if abs(e.dxf.radius - 900.0) < 0.2]
+        r1350_arcs = [e for e in barcs if abs(e.dxf.radius - 1350.0) < 0.2]
+        r800_arcs = [e for e in barcs if abs(e.dxf.radius - 800.0) < 1.0]
+        r900 = len(r900_arcs)
+        r1350 = len(r1350_arcs)
+        r900_c = {(round(float(e.dxf.center.x), 1), round(float(e.dxf.center.y), 1)) for e in r900_arcs}
+        r1350_c = {(round(float(e.dxf.center.x), 1), round(float(e.dxf.center.y), 1)) for e in r1350_arcs}
+        centers_ok = (r900_c == exp_centers and r1350_c == exp_centers and len(r800_arcs) == 0)
+        # Straight edges: 2x27700 + 2x5600 on 细实线
+        h_27700 = sum(
+            1 for e in bmsp if e.dxftype() == "LINE" and e.dxf.layer == "细实线"
+            and abs(float(e.dxf.start.y) - float(e.dxf.end.y)) < 0.1
+            and abs(abs(float(e.dxf.end.x) - float(e.dxf.start.x)) - 27700.0) < 0.2
+            and (abs(float(e.dxf.start.y) - 29230.7) < 0.2 or abs(float(e.dxf.start.y) - 21830.7) < 0.2)
+        )
+        v_5600 = sum(
+            1 for e in bmsp if e.dxftype() == "LINE" and e.dxf.layer == "细实线"
+            and abs(float(e.dxf.start.x) - float(e.dxf.end.x)) < 0.1
+            and abs(abs(float(e.dxf.end.y) - float(e.dxf.start.y)) - 5600.0) < 0.2
+            and (abs(float(e.dxf.start.x) - 20649.9) < 0.2 or abs(float(e.dxf.start.x) - 50149.9) < 0.2)
+        )
+        # Interior diagonal(s): must be exactly 1 细实线 BL->TR with endpoints 900+-0.05 from R900 centers
+        diags = [
+            e for e in bmsp if e.dxftype() == "LINE"
+            and abs(float(e.dxf.end.x) - float(e.dxf.start.x)) > 1000.0
+            and abs(float(e.dxf.end.y) - float(e.dxf.start.y)) > 1000.0
+            and 20600.0 <= min(float(e.dxf.start.x), float(e.dxf.end.x))
+            and max(float(e.dxf.start.x), float(e.dxf.end.x)) <= 50200.0
+            and 21800.0 <= min(float(e.dxf.start.y), float(e.dxf.end.y))
+            and max(float(e.dxf.start.y), float(e.dxf.end.y)) <= 29300.0
+        ]
+        diag_ok = False
+        if len(diags) == 1 and diags[0].dxf.layer == "细实线":
+            pts = sorted([(float(diags[0].dxf.start.x), float(diags[0].dxf.start.y)),
+                          (float(diags[0].dxf.end.x), float(diags[0].dxf.end.y))])
+            d_bl = math.hypot(pts[0][0] - 21549.9, pts[0][1] - 22730.7)
+            d_tr = math.hypot(pts[1][0] - 49249.9, pts[1][1] - 28330.7)
+            diag_ok = abs(d_bl - 900.0) <= 0.05 and abs(d_tr - 900.0) <= 0.05
         sg1850 = sum(
             1 for e in bmsp if e.dxftype() == "LINE" and e.dxf.layer == "粗单点"
             and abs(e.dxf.start.y - e.dxf.end.y) < 0.5
@@ -245,15 +286,16 @@ def main(argv=None) -> int:
         resid_left = sum(1 for h in (PROFILE_RESIDUAL_BOX + FAKE_617_DIMS + OLD_SHAFT_CL) if db.entitydb.get(h) is not None)
         fr46_notes = sum(1 for x in bt if "Fr46 舷舱非水密制荡舱壁" in x["plain"])
         ok_bh = (
-            r900 == 4 and r1350 == 4 and sg1850 == 2 and len(strip_ent) == 0
+            r900 == 4 and r1350 == 4 and centers_ok and h_27700 == 2 and v_5600 == 2 and diag_ok
+            and sg1850 == 2 and len(strip_ent) == 0
             and len(fr46) >= 5 and len(fr46_pen) == 0 and resid_left == 0
             and fr46_notes >= 3 and "7400×29500" in b_blob and "角隅加厚板 t=18" in b_blob
         )
         chk(
             "V6.04_basic_hatch_fr46_and_hull",
-            "基本图单一大舱口 7400×29500/4×R900/4×R1350、旁桁材±1850、Fr46 仅限舷舱(0贯舱)、无残余框/假617",
+            "基本图单一大舱口精确 29500×7400/4×R900/4×R1350/单斜线、旁桁材±1850、Fr46 仅限舷舱(0贯舱)、无残余框/假617",
             ok_bh,
-            f"r900={r900} r1350={r1350} sg1850={sg1850} strip={len(strip_ent)} fr46={len(fr46)} pen={fr46_pen} resid={resid_left} notes={fr46_notes}",
+            f"r900={r900} r1350={r1350} centers_ok={centers_ok} edges=({h_27700},{v_5600}) diags={len(diags)}(ok={diag_ok}) sg1850={sg1850} strip={len(strip_ent)} fr46={len(fr46)} pen={fr46_pen} resid={resid_left} notes={fr46_notes}",
         )
 
         # V6.05 basic specs & bottom bar
@@ -275,7 +317,11 @@ def main(argv=None) -> int:
             f"foreaft_left={foreaft_left} stray_left={stray_left} tb_left={tb_left_b} specs_b_ok={specs_b_ok}",
         )
 
-        # V6.06 forbidden tokens & PDF richness check
+        # V6.06 forbidden tokens, $INSUNITS=4, zero superscript-2 & PDF richness check
+        ins_m = dm.header.get("$INSUNITS")
+        ins_b = db.header.get("$INSUNITS")
+        sup2_m = sum(1 for x in mt if "²" in x["raw"])
+        sup2_b = sum(1 for x in bt if "²" in x["raw"])
         mf_dxf = scan_forbidden(m_blob)
         bf_dxf = scan_forbidden(b_blob)
         mf_pdf, bf_pdf = [], []
@@ -303,12 +349,13 @@ def main(argv=None) -> int:
                 abs(m_size[0] - 594.0) < 2.0 and abs(m_size[1] - 420.0) < 2.0 and m_draw >= 1400
                 and abs(b_size[0] - 841.0) < 2.0 and abs(b_size[1] - 594.0) < 2.0 and b_draw >= 20000
             )
-        ok_f = not mf_dxf and not bf_dxf and not mf_pdf and not bf_pdf and pdf_ok
+        ok_f = (not mf_dxf and not bf_dxf and not mf_pdf and not bf_pdf and pdf_ok
+                and ins_m == 4 and ins_b == 4 and sup2_m == 0 and sup2_b == 0)
         chk(
             "V6.06_forbidden_and_pdf_check",
-            "零错别字/AI/本机路径泄漏；PDF 图幅 A2/A1 与母图矢量丰富度达标",
+            "零错别字/AI/本机路径泄漏；$INSUNITS=4；全图零 ²；PDF 图幅 A2/A1 与矢量丰富度达标",
             ok_f,
-            f"forb_dxf=({mf_dxf},{bf_dxf}) forb_pdf=({mf_pdf},{bf_pdf}) m_pdf=({m_size},{m_draw}) b_pdf=({b_size},{b_draw})",
+            f"ins=({ins_m},{ins_b}) sup2=({sup2_m},{sup2_b}) forb_dxf=({mf_dxf},{bf_dxf}) forb_pdf=({mf_pdf},{bf_pdf}) m_pdf=({m_size},{m_draw}) b_pdf=({b_size},{b_draw})",
         )
 
     except Exception as exc:

@@ -141,18 +141,56 @@ def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -
     log: dict = {}
 
     # ------------------------------------------------------------------
-    # 1. Single continuous hatchway 7400x29500 R900 (NO outer hull touch!)
+    # 1. Exact 29500x7400 hatchway centered at (35399.9, 25530.7) + R900/R1350 + 1 diag
     # ------------------------------------------------------------------
     log["strip_deleted"] = _delete_handles(doc, msp, STRIP_DELETE)
     for x in (35399.9, 35999.9, 36599.9):
         for y0, y1 in ((20130.7, 21380.7), (29680.7, 30930.7)):
             eb = V.line(msp, x, y0, x, y1, layer="粗双点")
             eb.dxf.ltscale = 60.0
+
+    new_r900 = {
+        "66D97": (21549.9, 28330.7, 90.0, 180.0),   # TL
+        "66D95": (49249.9, 28330.7, 0.0, 90.0),     # TR
+        "66DC0": (49249.9, 22730.7, 270.0, 360.0),  # BR
+        "66DC1": (21549.9, 22730.7, 180.0, 270.0),  # BL
+    }
+    for h, (cx, cy, a0, a1) in new_r900.items():
+        ea = doc.entitydb.get(h)
+        if ea is not None:
+            ea.dxf.center = (cx, cy, 0.0)
+            ea.dxf.radius = 900.0
+            ea.dxf.start_angle = a0
+            ea.dxf.end_angle = a1
+            ea.dxf.layer = "细实线"
+
+    new_edges = {
+        "66D8E": ((21549.9, 29230.7, 0.0), (49249.9, 29230.7, 0.0)),  # top
+        "66DBE": ((21549.9, 21830.7, 0.0), (49249.9, 21830.7, 0.0)),  # bot
+        "66D96": ((20649.9, 22730.7, 0.0), (20649.9, 28330.7, 0.0)),  # left
+        "66D94": ((50149.9, 22730.7, 0.0), (50149.9, 28330.7, 0.0)),  # right
+    }
+    for h, (p0, p1) in new_edges.items():
+        el = doc.entitydb.get(h)
+        if el is not None:
+            el.dxf.start = p0
+            el.dxf.end = p1
+            el.dxf.layer = "细实线"
+
+    for (x1, y1, x2, y2) in (
+        (19799.9, 29680.7, 50999.9, 29680.7),
+        (19799.9, 21380.7, 50999.9, 21380.7),
+        (19799.9, 22130.7, 19799.9, 28930.7),
+        (50999.9, 22249.8, 50999.9, 28780.7),
+    ):
+        eu = V.line(msp, x1, y1, x2, y2, layer="粗虚线")
+        eu.dxf.ltscale = 50.0
+
     corners = [
-        (20699.9, 28780.7, 90, 180),
-        (50099.9, 28780.7, 0, 90),
-        (50099.9, 22280.7, 270, 360),
-        (20699.9, 22280.7, 180, 270),
+        (21549.9, 28330.7, 90, 180),
+        (49249.9, 28330.7, 0, 90),
+        (49249.9, 22730.7, 270, 360),
+        (21549.9, 22730.7, 180, 270),
     ]
     R1, R2 = 1350.0, 900.0
     for cx, cy, a0, a1 in corners:
@@ -160,19 +198,23 @@ def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -
         for ang in (a0, a1):
             ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
             V.line(msp, cx + R2 * ca, cy + R2 * sa, cx + R1 * ca, cy + R1 * sa, layer="细实线")
-    V.mt(msp, 21500.0, 28750.0, "R900", h=230.0, layer="标注", align="left")
-    _small_leader(msp, [(20063.5, 29417.1), (20850.0, 28880.0), (21450.0, 28750.0)])
-    V.mt(msp, 21400.0, 26300.0, "角隅加厚板 t=18（4 块）", h=220.0, layer="标注", align="left")
-    _small_leader(msp, [(19745.3, 29735.3), (20550.0, 27700.0), (21350.0, 26300.0)])
-    V.mt(msp, 48650.0, 22650.0, "R900", h=230.0, layer="标注", align="right")
-    _small_leader(msp, [(50736.3, 21644.3), (49600.0, 22550.0), (48720.0, 22650.0)])
+
+    _delete_handles(doc, msp, ["66C7B", "66C7C"])
+    V.line(msp, 21109.28, 21945.94, 49690.52, 29115.47, layer="细实线")
+
+    V.mt(msp, 22400.0, 28380.0, "R900", h=230.0, layer="标注", align="left")
+    _small_leader(msp, [(20913.5, 28967.1), (21750.0, 28380.0), (22350.0, 28380.0)])
+    V.mt(msp, 22300.0, 26500.0, "角隅加厚板 t=18（4 块）", h=220.0, layer="标注", align="left")
+    _small_leader(msp, [(20595.3, 29285.3), (21450.0, 26500.0), (22250.0, 26500.0)])
+    V.mt(msp, 48020.0, 22850.0, "R900", h=230.0, layer="标注", align="right")
+    _small_leader(msp, [(49886.3, 22094.3), (48950.0, 22850.0), (48100.0, 22850.0)])
     e_sz = doc.entitydb.get("66D71")
     e_r9 = doc.entitydb.get("66D72")
     if e_sz is not None:
-        e_sz.dxf.insert = (40900.0, 27350.0, 0.0)
+        e_sz.dxf.insert = (40900.0, 27380.0, 0.0)
     if e_r9 is not None:
         V.set_mtext(e_r9, "R900")
-        e_r9.dxf.insert = (41450.0, 26650.0, 0.0)
+        e_r9.dxf.insert = (41450.0, 26620.0, 0.0)
 
     # ------------------------------------------------------------------
     # 2. Delete residual template junk (500/1000 box, fake 617 dims, old +-2800 CLs)
@@ -286,6 +328,19 @@ def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -
     tb_ents = _find_titleblock_placeholders(msp)
     for e in tb_ents:
         msp.delete_entity(e)
+
+    # V7 standards: $INSUNITS=4 (mm) and zero superscript ² across DXF texts
+    doc.header["$INSUNITS"] = 4
+    sup2_replaced = 0
+    for e in msp:
+        if e.dxftype() == "TEXT" and "²" in e.dxf.text:
+            e.dxf.text = e.dxf.text.replace("²", "2")
+            sup2_replaced += 1
+        elif e.dxftype() == "MTEXT" and "²" in e.text:
+            e.text = e.text.replace("²", "2")
+            sup2_replaced += 1
+    log["insunits"] = 4
+    log["sup2_replaced"] = sup2_replaced
 
     log["semantic_matches"] = {
         "note4_updated": 1,
