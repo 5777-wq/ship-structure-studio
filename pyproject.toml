@@ -7,7 +7,7 @@ name = "ship-structure-studio"
 version = "1.4.0"
 description = "Reusable inland steel ship structural design studio: hydrostatics/longitudinal strength, CCS 2026 rule checks (fender/heavy-bulk/K_factor), multi-group differentiation switches, dynamic V6 surgical CAD binding, dual-mode CAD, automated M4 figure crops, DOCX/PDF reports, R1-R4 + R3V6 gates and 3-case offline CI."
 requires-python = ">=3.10"
-license = { text = "Educational / Course Design Use" }
+license = { file = "LICENSE" }
 authors = [{ name = "Ship Structure Design Course Project" }]
 dependencies = [
   "numpy>=1.26",

@@ -10,6 +10,10 @@
   <b>Version: v1.4.0</b>（同班多组防撞车差异化开关 + CCS 2026 §2.3.5.3 护舷材/重散货/材料系数真分支 + `v6` 手术 CAD 动态数据绑定 + 三案例离线 CI）
 </p>
 
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0_(MIT_+_NO_CLAUDE)-red.svg" alt="License: MITNC-1.0"/></a>
+</p>
+
 ---
 
 ## 适用课程与系列区分
@@ -281,3 +285,14 @@ python scripts/run_pipeline.py \
 4. **原院详图模板**：如需替换节点样图，通过 `--cad-details` 指定新的 `cad_template_details_exact.json`；
 5. **固化文案替换**：船名、班级、姓名、学号、指导教师与日期现已支持 CLI 一键覆盖（`--ship-name` / `--class-name` / `--author` / `--student-id` / `--advisor` / `--date`）；多跨舷舱超过 `0.25×L_hold` 时 `calc_bulkheads()` 自动循环折半插入多道制荡舱壁（例如 `宁高翔 16` 的 `Fr40/56/72`）；若强力甲板屈曲 `B01` 需加厚，可在契约 `structural_geometry.t_deck_design_mm` 中指定设计板厚。
 6. **Plan 1 模板模式**：复制 `examples/plan1_ndh282_config.json` 与 `examples/m4_crop_layout.json` 为新船配置（改主窗口、变换、映射、尺寸、新增文本、审计 key_tokens 与裁剪框）；经 `r3_plan1_gate.py` 与 `version_ctl.py` 验收归档。
+
+---
+
+## 许可证（License）
+
+本仓库采用 **`MIT + NO CLAUDE License (MITNC-1.0)`**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`，Source-Available，非 OSI 认证开源协议）：
+
+- 对除被排除方外的**所有个人、高校、开发者及企业**，授予与标准 MIT 协议相同的自由使用、复制、修改、分发与商用权限；
+- 明确排除 **Anthropic, PBC 及其关联方、员工/承包商（为其工作时）与旗下全部 Claude 模型、产品、爬虫及内部研究系统**，保留全部著作权与文本/数据挖掘权利（含欧盟 DSM 指令 2019/790 第 4(3) 条）。
+
+完整条款请见 [LICENSE](./LICENSE)。
