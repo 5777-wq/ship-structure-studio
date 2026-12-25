@@ -196,6 +196,16 @@ def _build_catalog() -> List[Dict]:
         for t in [5, 6, 8, 10, 12, 14, 16, 20]:
             if t <= h / 4:
                 cat.append({"name": f"FB{h}x{t}", "family": "flat_bar", "h_mm": h, "t_mm": t, "rolled": True})
+    # 船用折边板（按倒角钢 Γ 建模，非轧制）
+    folded_specs = [
+        (80, 50, [6, 8]), (90, 56, [6, 8]), (100, 65, [6, 8, 10]), (110, 70, [6, 8, 10]),
+        (125, 80, [8, 10, 12]), (140, 90, [8, 10, 12]), (160, 100, [10, 12, 14]),
+        (180, 110, [10, 12, 14]), (200, 120, [12, 14, 16]),
+    ]
+    for a, b, ts in folded_specs:
+        for t in ts:
+            cat.append({"name": f"FL{a}x{b}x{t}", "family": "folded_plate",
+                        "a_mm": a, "b_mm": b, "t_mm": t, "rolled": False})
     return cat
 
 

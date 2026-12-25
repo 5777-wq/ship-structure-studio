@@ -1,0 +1,335 @@
+{
+  "schema_version": "1.1.0-audited",
+  "audit_meta": {
+    "audited_date": "2026-12-25",
+    "auditor_note": "Same-class Group-B differentiated design example for 宁东湖 282 (满载到港工况 + 强框4档2.40m + 双底750mm + 围板1.10m + 舷顶兼护舷材 + 槽钢优先 + 替代梯形分布 + 4等分舷舱无制荡舱壁)."
+  },
+  "project": {
+    "course": "船舶结构设计课程设计（船舶结构设计1 + 船舶结构设计2）",
+    "class_name": "船海 1 班（B组）",
+    "ship_name": "宁东湖 282",
+    "ship_type": "钢质内河双底双舷大舱口干散货船（尾机型、双桨）",
+    "designer_ref": "南京海辉船舶工程设计有限公司（2014-02）",
+    "drawing_no_ref": {
+      "ga_lines": "HH4194G-100-01",
+      "hydrostatics": "HH4194G-101-03JS",
+      "capacity": "HH4194G-101-04JS",
+      "free_surface": "HH4194G-101-05JS",
+      "stability_A": "HH4194G-101-06JS"
+    },
+    "rule_basis": "CCS《钢质内河船舶建造规范》（2026）第1篇第1/2/8章（引用6.6.5.1）",
+    "navigation_zone": "A级航区",
+    "load_case": "满载到港工况",
+    "deliverables_scope": "设计1全套 + 设计2全套（电子文档 + CAD DWG/DXF/PDF + 可打印邦戎曲线底图）",
+    "terminology_lock": {
+      "bonjean_cn": "邦戎曲线（Bonjean curves）"
+    },
+    "template_style_anchor": {
+      "basic_struct": "tpl_basic3.dxf (HH40023-110-03, HH-A1, 1:80) + tpl_basic1.dxf (HH4612 纵底混骨标注参照)",
+      "midship_struct": "tpl_midship3.dxf (HH40023-110-04, JH-A2, 1:50，注意避开左半打叉废图)",
+      "detail_ref": "tpl_midship1.dxf (HH4612-110-04, I-V节点与开孔图、1:3舷顶列板节点)"
+    }
+  },
+  "principal_dims": {
+    "LOA_m": 58.8,
+    "LPP_m": 55.0,
+    "L_rule_m": 55.0,
+    "Lwl_m": 57.8,
+    "aft_overhang_m": 2.8,
+    "fwd_overhang_wl5_m": 0.0,
+    "fwd_overhang_deck_m": 0.5,
+    "B_m": 9.84,
+    "D_m": 5.13,
+    "d_design_m": 4.51,
+    "d_B_ref_m": 4.62,
+    "camber_f_m": 0.2,
+    "Cb_actual": 0.871,
+    "Cb_rule_clamped": 0.85,
+    "Cw": 0.977,
+    "Cm": 0.992,
+    "Cp": 0.878,
+    "freeboard_m": 0.62,
+    "speed_kmh": 12.0,
+    "water_density_t_m3": 1.0,
+    "g_m_s2": 9.81,
+    "shell_appendage_factor_k": 1.006005
+  },
+  "material": {
+    "steel_grade": "CCS 一般强度船体结构钢（A/B级，ReH=235 N/mm²）",
+    "ReH_MPa": 235.0,
+    "K_factor": 1.0,
+    "E_MPa": 206000.0,
+    "poisson": 0.3,
+    "source_status": "assumed_scientific_default（内河55m常规散货船通用值，计算书须显式声明）"
+  },
+  "frame_system": {
+    "origin_note": "Fr 0 = AP (尾垂线, x_AP=0.0 m, x_mid=-27.5 m); Fr 99 = 54.9 m (FP在55.0 m)",
+    "zones": [
+      {
+        "name": "aft_extension",
+        "fr_start": -4,
+        "fr_end": 0,
+        "spacing_mm": 500,
+        "x_start_m": -2.0,
+        "x_end_m": 0.0
+      },
+      {
+        "name": "aft_er",
+        "fr_start": 0,
+        "fr_end": 24,
+        "spacing_mm": 500,
+        "x_start_m": 0.0,
+        "x_end_m": 12.0
+      },
+      {
+        "name": "cargo_hold_db",
+        "fr_start": 24,
+        "fr_end": 78,
+        "spacing_mm": 600,
+        "x_start_m": 12.0,
+        "x_end_m": 44.4
+      },
+      {
+        "name": "fore_peak",
+        "fr_start": 78,
+        "fr_end": 99,
+        "spacing_mm": 500,
+        "x_start_m": 44.4,
+        "x_end_m": 54.9
+      }
+    ],
+    "framing_type": {
+      "system_name": "混合骨架式（货舱区双底纵骨架式，舷侧与甲板横骨架式，首尾及机舱横骨架式）",
+      "cargo_bottom_and_inner_bottom": "纵骨架式（实肋板间距1.8m=3×0.6m，纵骨间距约0.55~0.60m）",
+      "cargo_side_and_inner_hull": "横骨架式（交替肋骨制：强肋骨间距1.8m与实肋板共面，配至少1道舷侧纵桁/内舷水平桁，符合2026 §8.6.1.3与§2.7.1.1）",
+      "cargo_deck_outside_hatch": "横骨架式（强横梁间距1.8m与强肋骨共面）",
+      "er_and_ends": "横骨架式（每个肋位设实肋板）",
+      "source_status": "audited_canonical（与南京海辉模板及4194G BL+3100舷侧纵桁完全自洽）"
+    }
+  },
+  "compartments_from_ga": [
+    {
+      "name": "舵机舱",
+      "fr_start": -5.6,
+      "fr_end": 4,
+      "x_start_m": -2.8,
+      "x_end_m": 2.0,
+      "note": "尾封板至Fr 4，舱容书艉尖舱长4.80m"
+    },
+    {
+      "name": "燃油舱",
+      "fr_start": 4,
+      "fr_end": 7,
+      "x_start_m": 2.0,
+      "x_end_m": 3.5,
+      "note": "与舱容书L1=-25.5, L2=-24.0零误差吻合"
+    },
+    {
+      "name": "机舱",
+      "fr_start": 4,
+      "fr_end": 24,
+      "x_start_m": 2.0,
+      "x_end_m": 12.0,
+      "note": "总长10.0m，单底结构"
+    },
+    {
+      "name": "积水舱",
+      "fr_start": 24,
+      "fr_end": 26,
+      "x_start_m": 12.0,
+      "x_end_m": 13.2,
+      "note": "长1.20m，与舱容书1.200m零误差吻合"
+    },
+    {
+      "name": "货舱（主舱底区）",
+      "fr_start": 26,
+      "fr_end": 78,
+      "x_start_m": 13.2,
+      "x_end_m": 44.4,
+      "note": "总长31.20m，净宽7.40m；注：31.2/55.0=0.567L < §8.1.2.6建议0.65L，属既有实船约束，须在报告显式说明"
+    },
+    {
+      "name": "前空舱（空舱5）",
+      "fr_start": 78,
+      "fr_end": 86,
+      "x_start_m": 44.4,
+      "x_end_m": 48.4,
+      "note": "长4.0m"
+    },
+    {
+      "name": "首尖舱",
+      "fr_start": 86,
+      "fr_end": 99,
+      "x_start_m": 48.4,
+      "x_end_m": 55.0,
+      "note": "舱容书最大长7.10m（含前倾外板）"
+    }
+  ],
+  "wing_tank_bays_fr": [
+    [
+      26,
+      39
+    ],
+    [
+      39,
+      52
+    ],
+    [
+      52,
+      65
+    ],
+    [
+      65,
+      78
+    ]
+  ],
+  "structural_geometry": {
+    "inner_hull_half_breadth_m": 3.7,
+    "cargo_hold_breadth_m": 7.4,
+    "wing_tank_width_m": 1.22,
+    "hatch_opening_width_m": 7.4,
+    "hatch_coaming_straight_len_m": 29.5,
+    "hatch_coaming_height_m": 1.1,
+    "hatch_corner_radius_m": 0.9,
+    "bilge_radius_m": 0.45,
+    "db_height_original_ship_mm": 450,
+    "db_height_design_mm": 750,
+    "wing_stringer_height_ga_mm": 3100,
+    "sheerstrake_acts_as_fender": true,
+    "fender_note": "舷顶列板兼作护舷材，触发 CCS 2026 §2.3.5.3 增厚 Δt=0.05L+2.5=5.25mm",
+    "deckhouse": {
+      "tiers": 2,
+      "tier1_living": {
+        "fr_start": 3,
+        "fr_end": 23,
+        "x_start_m": 1.5,
+        "x_end_m": 11.5,
+        "height_m": 2.15,
+        "Nt_above": 1
+      },
+      "tier2_wheelhouse": {
+        "height_m": 2.45,
+        "Nt_above": 0
+      },
+      "source_status": "verified_from_ndh282_ga_dxf"
+    },
+    "source_status": "verified_from_ga_and_lines_dxf（仅db_height_design_mm=700系按2026 §2.6.1.2与§8.4.2.4人孔约束修正原船450mm）",
+    "strong_frame_step_frames": 4,
+    "t_deck_design_mm": 12.0
+  },
+  "machinery_and_equipment": {
+    "propeller_type": "双桨（实证：4194G总布置舱底图存在两条对称轴系中心线 y=±2450mm, x=1.04~5.15m）",
+    "shaft_y_offset_m": 2.45,
+    "main_engine_power_Ne_kW": 440,
+    "rudder_area_A_m2": 3.5,
+    "max_calc_speed_kmh": 12.0,
+    "source_status": "双桨已由DWG实证；单机功率Ne=440kW与舵面积3.5m²为估算值（仅用于§2.14.1/§2.13.3，计算书须显式标注假设）"
+  },
+  "loading_departure_A": {
+    "note": "同船 B 组满载到港工况示例（燃油/淡水/备品按到港余量折减；重量与重心严格闭合）",
+    "items": [
+      {
+        "name": "空船",
+        "weight_t": 496.96,
+        "KG_m": 3.35,
+        "Xg_mid_m": -0.8
+      },
+      {
+        "name": "船员及行李",
+        "weight_t": 1.5,
+        "KG_m": 6.3,
+        "Xg_mid_m": -20.0
+      },
+      {
+        "name": "备品",
+        "weight_t": 1.0,
+        "KG_m": 6.5,
+        "Xg_mid_m": -22.0
+      },
+      {
+        "name": "货物",
+        "weight_t": 1470.0,
+        "KG_m": 2.35,
+        "Xg_mid_m": -0.6
+      },
+      {
+        "name": "货物10%水份",
+        "weight_t": 147.0,
+        "KG_m": 2.35,
+        "Xg_mid_m": -0.6
+      },
+      {
+        "name": "淡水",
+        "weight_t": 0.35,
+        "KG_m": 8.2,
+        "Xg_mid_m": -23.0
+      },
+      {
+        "name": "燃油",
+        "weight_t": 2.0,
+        "KG_m": 4.5,
+        "Xg_mid_m": -24.75
+      }
+    ],
+    "total_weight_t": 2118.81,
+    "KG_total_m": 2.592,
+    "Xg_mid_total_m": -0.697,
+    "Xg_from_AP_m": 26.803,
+    "wedge_bulk_cargo_t": 550.0,
+    "hydro_ref_T451": {
+      "V_m3": 2126.103,
+      "DISk_t": 2138.86,
+      "d_m": 4.51,
+      "Tf_m": 4.369,
+      "Ta_m": 4.63,
+      "Zb_m": 2.389,
+      "Xb_mid_m": -0.624,
+      "Aw_m2": 528.553,
+      "Xf_mid_m": -2.231,
+      "TPC_t_cm": 5.286,
+      "MTC_tm_cm": 23.954,
+      "Zm_m": 4.207,
+      "Zml_m": 64.355,
+      "GM1_m": 1.583
+    }
+  },
+  "design_switches": {
+    "wave_half_height_primary_m": 1.25,
+    "wave_half_height_appendix_compare_m": 2.5,
+    "wave_length_m": 55.0,
+    "wave_type": "坦谷波（余弦级数展开式）",
+    "bulk_stowage_factor_v_m3_t": 0.65,
+    "bulk_repose_angle_deg": 37,
+    "bulk_cargo_assumption_note": "一般散货（如黄砂，v=0.65 > 0.45 m³/t, φ=37°）；若切换为重散货(v<=0.45)，须自动触发800mm双底+实肋板1.15倍+§8.2.4弯扭组合",
+    "include_r250_comparison_appendix": true,
+    "include_2009_vs_2026_rule_comparison": true,
+    "profile_preference": "channel_first",
+    "weight_dist_mode": "trapezoid_alt"
+  },
+  "design1_math_contract": {
+    "critical_overhang_rule": "宁东湖282在AP后有2.80m尾悬体(x_mid=-30.3~-27.5m，贡献~24.3m³型排水量与-0.31m浮心修正)，且附体系数k=1.006005。严禁仅对0..10站(55m)裸积分后硬凑PDF的2138.86t！须采用：主网格为全水线长Lw=57.80m或Lpp=55.0m(20站ΔL=2.75m)+显式尾悬体段[-30.3,-27.5]，并使型体积乘以k=1.006005对齐总排水量2138.860t；同时输出与PDF 0..10站各水线面积逐站对比表（误差<0.5%）。",
+    "coordinate_and_sign_convention": {
+      "longitudinal_x": "麦卡尔方程(3-47)中x自AP(站0)向FP(站20)为正，i=0..20，x_b = L/2 + Xg_mid；校核表3.6力臂乘数为-10..+10（距舯）",
+      "endpoint_halving": "梯形积分表∑2/∑3/∑5/∑6/∑7中，站0与站20的F_A、F_B必须折半（乘0.5）！",
+      "trochoidal_wave_hogging": "中拱（波峰在舯x_mid=0）：y(x_mid) = +r*cos(2π*x_mid/L) + (π*r²/L)*(1 - cos(4π*x_mid/L))；麦卡尔平移ε < 0（如ε=-0.5m或-1.0m）",
+      "trochoidal_wave_sagging": "中垂（波谷在舯x_mid=0）：y(x_mid) = -r*cos(2π*x_mid/L) + (π*r²/L)*(1 - cos(4π*x_mid/L))；麦卡尔平移ε > 0（如ε=+0.5m或+1.0m）",
+      "deck_submersion_handling": "当波峰高于局部甲板边线高度z_deck(x)时，浸水面积须按邦戎曲线在主甲板（含梁拱）处封顶截断，严禁线性外推到船体上方空气中！并在报告中记录超甲板站号。",
+      "load_shear_moment_signs": "遵循CCS 2026图2.2.4.2与教材：载荷q(x)=W(x)-b(x)（向下为正，kN/m），从尾端向首端积分N(x)=∫q dx (kN)，M(x)=∫N dx (kN·m)，中拱弯矩为正(+)，中垂为负(-)。",
+      "units_lock": "全过程严格区分 t（质量）与 kN（力 = 9.81×t），绝不混用 t·m 与 kN·m！"
+    }
+  },
+  "design2_rule_traps": {
+    "equivalent_deck_VD": "CCS 2026 §8.2.2.2规定中部连续舱口围板计入I；§2.2.3.6规定此时甲板剖面模数必须用等效甲板距 VD = (z_T - z_n)*(0.9 + 0.2*y_T/B) >= (z_D - z_n)，严禁照抄2009模板的 I/(D-e)！",
+    "half_vs_full_section": "计算表须明确标明是半剖面(×2=全船)还是全剖面，严禁双倍或漏乘2；最终与W0、I0对比均为全船值(cm²·m, cm²·m²)。",
+    "inner_hull_strakes": "CCS 2026 §8.3.4.2与§8.3.4.3规定内舷板顶列板(0.15D)与底列板(0.2D)须不小于舷侧外板厚+1mm（2009模板漏分列板，不可照抄）。",
+    "stress_and_buckling_closure": "必须按§2.2.4.5/6算规范Mw/Fw（图2.2.4.5 KM与图2.2.4.6 KF），并校核§2.2.4.10航行合成应力<=157 MPa、§2.2.4.12剪应力<=91 MPa及§2.2.5屈曲强度。",
+    "manhole_clearance": "§8.4.2.4人孔高<=0.65h、上下边距各>=max(0.15h, 150mm)、纵骨穿孔至人孔边距>=60mm（双底高700mm时人孔高最大取350~400mm，上下各留150~175mm）。"
+  },
+  "review_gates": {
+    "R0": "Schema完整性 + 总重/重心/舱位闭合校验",
+    "R1": "0-10站邦戎面积误差<0.5%；静水/波浪平衡|Δ-B|<=0.5%Δ且|Xb-Xg|<=0.1%L；首尾剪力弯矩归零<1%峰值；与CCS 2026 Mw=10888 kN·m量级交叉校验",
+    "R2": "CCS 2026逐条规范校核PASS（含VD等效甲板距、内舷顶/底列板+1mm、人孔边距>=150mm、s/t、h/t、W实>=W0、I实>=I0、σ1<=157MPa、τ<=91MPa、屈曲）",
+    "R3": "A1(841×594)与A2(594×420)图幅、三视图肋位对齐误差<0.1mm、文字零重叠碰撞、100%几何真值标注、放大切片审核模型视觉巡检",
+    "R4": "3份DOCX/PDF与结果JSON文-数-表100%一致 + 目录真实页码回写 + 零错别字(“邦戎曲线”) + 显式声明全部规范条款与工程假设"
+  }
+}

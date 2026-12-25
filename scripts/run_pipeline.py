@@ -144,6 +144,7 @@ def main(argv=None) -> int:
     ap.add_argument("--student-id", default="", help="封面学号（导出至 SHIP_STUDIO_STUDENT_ID）")
     ap.add_argument("--advisor", default="", help="封面指导教师（导出至 SHIP_STUDIO_ADVISOR）")
     ap.add_argument("--date", default="", help="封面编制日期（导出至 SHIP_STUDIO_DATE）")
+    ap.add_argument("--load-case", default="", help="计算工况名称（如 满载出港工况 / 满载到港工况 / 空载到港工况）")
     args = ap.parse_args(argv)
 
     spec = str(Path(args.spec).resolve())
@@ -160,6 +161,7 @@ def main(argv=None) -> int:
         (args.student_id, "SHIP_STUDIO_STUDENT_ID"),
         (args.advisor, "SHIP_STUDIO_ADVISOR"),
         (args.date, "SHIP_STUDIO_DATE"),
+        (args.load_case, "SHIP_STUDIO_LOAD_CASE"),
     ):
         if flag:
             os.environ[env_key] = flag

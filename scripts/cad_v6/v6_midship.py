@@ -54,6 +54,71 @@ def _raw_text(e) -> str:
     return ""
 
 
+def _p_str(c: dict, slash: bool = True) -> str:
+    """Extract clean profile string from a component dict (e.g. T275×8/140×8 or L110×70×7 or [12)."""
+    if not c:
+        return ""
+    raw = ""
+    act = c.get("actual")
+    if isinstance(act, dict):
+        pr = act.get("profile")
+        if isinstance(pr, dict):
+            raw = str(pr.get("name", ""))
+        elif act.get("profile_name"):
+            raw = str(act["profile_name"])
+    if not raw:
+        ex = c.get("extra") or {}
+        if isinstance(ex, dict) and isinstance(ex.get("profile"), dict):
+            raw = str(ex["profile"].get("name", ""))
+        elif isinstance(ex, dict) and isinstance(ex.get("profile"), str):
+            raw = ex["profile"]
+    if not raw and c.get("id") == "P22_coaming_top_flange":
+        inp = c.get("inputs") or {}
+        raw = f"FB{inp.get('flange_b_mm', 120):g}×{inp.get('flange_t_mm', 12):g}"
+    if not raw and c.get("id") == "P24_coaming_vertical_girder":
+        ad = c.get("actual_dims") or {}
+        raw = f"T{ad.get('web_width_mm',120):g}×{ad.get('web_thick_mm',10):g}+{ad.get('face_b_mm',100):g}×{ad.get('face_t_mm',10):g}"
+    if not raw and c.get("id") == "ER03_center_keelson":
+        raw = str((c.get("inputs") or {}).get("face", "FB150×10"))
+    if not raw and c.get("id") == "EN01_stem_tube":
+        inp = c.get("inputs") or {}
+        raw = f"Φ{inp.get('outer_mm',114):g}×{inp.get('thick_mm',8.5):g}"
+    if not raw and c.get("id") == "EN03_forepeak_strong_frame":
+        ex = c.get("extra") or {}
+        raw = f"T{ex.get('web_h_mm',325):g}×{ex.get('web_t_mm',10):g}+{str(ex.get('face','FB100×10')).replace('FB','')}"
+    s = raw.replace("x", "×").replace("X", "×").replace(".0×", "×").replace(".0+", "+")
+    if s.endswith(".0"):
+        s = s[:-2]
+    if slash and s.startswith("T"):
+        s = s.replace("+", "/")
+    return s
+
+
+def _t_stack(s: str) -> str:
+    """Convert T275×8/140×8 -> MTEXT stacked T{\H0.7x;\S275×8/140×8;}."""
+    ss = s.replace("+", "/")
+    if ss.startswith("T"):
+        return f"T{{\\H0.7x;\\S{ss[1:]};}}"
+    return ss
+
+
+def _bh_find(cm: dict, role: str, part: str) -> dict:
+    suf = f"_{role}_{part}"
+    for k, v in cm.items():
+        if k.startswith("BH_") and k.endswith(suf):
+            return v
+    return {}
+
+
+def _load_data_bundle(spec_path: Optional[Path], struct_path: Optional[Path], d2_path: Optional[Path]) -> Optional[dict]:
+    if not (struct_path and Path(struct_path).exists() and d2_path and Path(d2_path).exists()):
+        return None
+    struct = json.loads(Path(struct_path).read_text(encoding="utf-8"))
+    d2 = json.loads(Path(d2_path).read_text(encoding="utf-8"))
+    spec = json.loads(Path(spec_path).read_text(encoding="utf-8")) if (spec_path and Path(spec_path).exists()) else {}
+    return {"spec": spec, "struct": struct, "d2": d2, "cm": {c["id"]: c for c in struct["components"]}}
+
+
 def _clone_group(msp, ents, dx=0.0, dy=0.0):
     m = Matrix44.translate(dx, dy, 0.0)
     out = []
@@ -218,13 +283,61 @@ def _find_titleblock_placeholders(msp):
     return found
 
 
-def build_midship(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -> dict:
+def build_midship(
+    src_dxf: Path,
+    dst_dxf: Path,
+    log_path: Optional[Path] = None,
+    spec_path: Optional[Path] = None,
+    struct_path: Optional[Path] = None,
+    d2_path: Optional[Path] = None,
+) -> dict:
     src_dxf = Path(src_dxf)
     dst_dxf = Path(dst_dxf)
     dst_dxf.parent.mkdir(parents=True, exist_ok=True)
     doc = ezdxf.readfile(str(src_dxf))
     msp = doc.modelspace()
     log: dict = {}
+    bundle = _load_data_bundle(spec_path, struct_path, d2_path)
+    cm = bundle["cm"] if bundle else {}
+    geo = bundle["struct"]["design_geometry"] if bundle else {}
+    par = bundle["d2"]["parameters"] if bundle else {}
+    sec = bundle["d2"]["section"] if bundle else {}
+    h_db_mm = int(round(float(geo.get("h_db_m", 0.70)) * 1000))
+    z_str_mm = int(round(float(geo.get("wing_stringer_z_m", 3.10)) * 1000))
+    D_mm = int(round(float(geo.get("D", 5.13)) * 1000))
+    coam_mm = int(round(float(geo.get("coaming_height_m", 1.00)) * 1000))
+    span_lo_mm = z_str_mm - h_db_mm
+    span_hi_mm = D_mm - z_str_mm
+    tot_h_mm = D_mm + coam_mm
+    t_wt_fl = int(round(float(geo.get("t_wt_floor_mm", 11))))
+    t_fl = int(round(float(geo.get("t_floor_mm", 10))))
+    sf_prof_s = _p_str(cm.get("P42_outer_strong_frame", {})) or "T275×8/140×8"
+    sb_prof_s = _p_str(cm.get("P26_deck_strong_beam_outside", {})) or "T225×8/140×8"
+    bh26_vg_s = _p_str(_bh_find(cm, "cargo_aft", "vertical_girder")) or "T225×8/120×8"
+    bh26_st_s = _p_str(_bh_find(cm, "cargo_aft", "stiffener")) or "L90×56×6"
+    blong_s = _p_str(cm.get("P35_bottom_longitudinal", {})) or "L110×70×7"
+    iblong_s = _p_str(cm.get("P34_inner_bottom_longitudinal", {})) or "L125×80×7"
+    hstr_s = _p_str(cm.get("P46_horizontal_strut", {})) or "Φ108×4"
+    dstr_s = _p_str(cm.get("P47_diagonal_strut", {})) or "Φ60×4"
+    wf_h = int(round(float((cm.get("P36_wing_tank_floor") or {}).get("actual", 350))))
+    wf_ex = (cm.get("P36_wing_tank_floor") or {}).get("extra") or {}
+    wf_tw = int(round(float(wf_ex.get("web_t_mm", 12))))
+    wf_face = str(wf_ex.get("face", "FB100×12")).replace("x", "×")
+    wf_s = f"{wf_h}×{wf_tw}+{wf_face}"
+    coam_fl_s = _p_str(cm.get("P22_coaming_top_flange", {})) or "FB120×12"
+    coam_hs_s = _p_str(cm.get("P23_coaming_horiz_stiffener", {})) or "FB120×5"
+    t_keel = int(round(float(geo.get("t_keel_mm", 11))))
+    t_bot = int(round(float(geo.get("t_bottom_mm", 10))))
+    t_sheer = int(round(float(geo.get("t_sheer_mm", 11))))
+    t_in_top = int(round(float(geo.get("t_inner_top_mm", 11))))
+    t_in_mid = int(round(float(geo.get("t_inner_mid_mm", 10))))
+    t_in_bot = int(round(float(geo.get("t_inner_bot_mm", 11))))
+    t_deck = int(round(float(geo.get("t_deck_mm", 12))))
+    t_edge = int(round(float(geo.get("t_deck_edge_mm", 13))))
+    t_coam = int(round(float(geo.get("t_coaming_mm", 12))))
+    t_wt_bh = int(round(float(_bh_find(cm, "cargo_aft", "bottom_strake").get("actual_mm", 8))))
+    t_wt_bh_t = int(round(float(_bh_find(cm, "cargo_aft", "top_strake").get("actual_mm", 7))))
+    t_wing_bh = int(round(float((cm.get("BH_wing_plate") or {}).get("actual_mm", 8))))
 
     # ------------------------------------------------------------------
     # 1. #50 double bottom: 4 bays -> 2 bays using v4's REAL racetrack manholes
@@ -341,7 +454,7 @@ def build_midship(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None)
         V.line(msp, sx + 14.0, 1573.7, sx + 14.0, 2427.7, layer="细实线")
     for lx in (6420.0, 8980.0):
         c = t10_26_proto.copy()
-        V.set_mtext(c, "11")
+        V.set_mtext(c, str(t_wt_fl))
         c.dxf.insert = (lx, 2055.4, 0.0)
         msp.add_entity(c)
     _delete_handles(doc, msp, ["38C9D", "38C9C", "38C99", "3738F"])
@@ -375,11 +488,11 @@ def build_midship(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None)
     dim_v_src = doc.entitydb.get("346A1").copy()
     msp.add_entity(dim_v_src)
     _delete_handles(doc, msp, old_v_dims)
-    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 1573.7), (4532.7, 2370.2), (4300.0, 2370.2), "700", 90)
-    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 2370.2), (4532.7, 5733.2), (4300.0, 5733.2), "2400", 90)
-    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 5733.2), (4532.7, 8211.2), (4300.0, 8211.2), "2030", 90)
-    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 1573.7), (4532.7, 8211.2), (4010.0, 8211.2), "5130", 90)
-    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 1573.7), (6125.7, 9086.1), (3720.0, 9086.1), "6130", 90)
+    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 1573.7), (4532.7, 2370.2), (4300.0, 2370.2), str(h_db_mm), 90)
+    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 2370.2), (4532.7, 5733.2), (4300.0, 5733.2), str(span_lo_mm), 90)
+    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 5733.2), (4532.7, 8211.2), (4300.0, 8211.2), str(span_hi_mm), 90)
+    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 1573.7), (4532.7, 8211.2), (4010.0, 8211.2), str(D_mm), 90)
+    _clone_dim(doc, msp, dim_v_src.dxf.handle, (4532.7, 1573.7), (6125.7, 9086.1), (3720.0, 9086.1), str(tot_h_mm), 90)
     msp.delete_entity(dim_v_src)
     log["sec26_dims_rebuilt"] = True
 
@@ -411,19 +524,19 @@ def build_midship(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None)
     for h_web in ("37968", "37E5E", "39480", "37E62"):
         ew = doc.entitydb.get(h_web)
         if ew is not None:
-            V.set_mtext(ew, "T{\\H0.7x;\\S275×8/140×8;}")
+            V.set_mtext(ew, _t_stack(sf_prof_s))
     e_aa0 = doc.entitydb.get("38AA0")
     if e_aa0 is not None:
-        V.set_mtext(e_aa0, "350×12+FB100×12")
+        V.set_mtext(e_aa0, wf_s)
     e_343 = doc.entitydb.get("3F343")
     if e_343 is not None:
-        V.set_mtext(e_343, "T{\\H0.7x;\\S225×8/140×8;}")
+        V.set_mtext(e_343, _t_stack(sb_prof_s))
     e_357 = doc.entitydb.get("3F357")
     if e_357 is not None:
-        V.set_mtext(e_357, "T{\\H0.7x;\\S275×8/140×8;}")
+        V.set_mtext(e_357, _t_stack(sf_prof_s))
     e_296 = doc.entitydb.get("3F296")
     if e_296 is not None:
-        V.set_mtext(e_296, "T{\\H0.7x;\\S275×8/140×8;}")
+        V.set_mtext(e_296, _t_stack(sf_prof_s))
 
     # ------------------------------------------------------------------
     # 6. Fix 7 small visual collisions + semantic lookup for cad_plan1 entities
@@ -451,10 +564,24 @@ def build_midship(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None)
         e_61c.dxf.insert = (24560.0, 9910.0, 0.0)
     _move_entity(doc.entitydb.get("384DB"), 0.0, -140.0)
 
-    # Semantic lookup: top-right 7-line summary block
+    # Semantic lookup: top-right 7-line summary block (dynamically bound when bundle provided)
     summary_ents = _find_summary_lines(msp)
+    dyn_summary = None
+    if bundle:
+        _sheer_tag = "（兼护舷材）" if geo.get("sheerstrake_acts_as_fender") else ""
+        dyn_summary = [
+            f"剖面模数：A={sec['A_total_cm2']:.2f} cm2；zn={sec['z_n_m']:.3f} m；VD={sec['VD_m']:.3f} m；W底={sec['W_bottom_cm2m']:.2f}>W0={par['W0']:.2f}；W甲={sec['W_deck_VD_cm2m']:.2f}>W0；I={sec['I_total_cm2m2']:.2f}>I0={par['I0']:.2f}",
+            f"板材：平板龙骨 {t_keel}；船底/舭列/舷侧外板/内底 {t_bot}；舷顶列板 {t_sheer}{_sheer_tag}；内舷板 {t_in_top}/{t_in_mid}/{t_in_bot}；强力甲板 {t_deck}；甲板边板 {t_edge}；#26 舱壁 {t_wt_bh}/{t_wt_bh_t}",
+            f"型材：中桁材 {h_db_mm}×{t_keel}；旁桁材 {h_db_mm}×{t_bot}；实肋板 {h_db_mm}×{t_fl}（水密 {t_wt_fl}）；船底纵骨 {blong_s}；内底纵骨 {iblong_s}；加强筋 -10×100",
+            f"构件：强肋骨/舷侧纵桁/内舷水平桁 {sf_prof_s}；甲板强横梁 {sb_prof_s}；水平撑 {hstr_s}；斜撑 {dstr_s}",
+            f"#26 舱壁：扶强材 {bh26_st_s}；垂/水平桁 {bh26_vg_s}；舷舱实肋板 {wf_s}；舷舱横壁 {t_wing_bh}",
+            f"舱口围板 {coam_mm}×{t_coam}（顶板 {coam_fl_s}、水平扶强材 {coam_hs_s}）；甲板纵桁/强横梁见基本结构图",
+            f"垂向：双层底 {h_db_mm}；内底至舷侧纵桁 {span_lo_mm}；纵桁至主甲板 {span_hi_mm}；围板 {coam_mm}；型深 {D_mm}；总高 {tot_h_mm} mm",
+        ]
     y_top, dy = 20230.0, 122.0
     for idx, e in enumerate(summary_ents):
+        if dyn_summary is not None:
+            V.set_text(e, dyn_summary[idx])
         e.dxf.height = 86.0
         ny = y_top - idx * dy
         e.dxf.insert = (23050.0, ny, 0.0)
@@ -508,8 +635,17 @@ def main(argv=None) -> int:
     ap.add_argument("--src", required=True, help="Plan 1 (v4) midship DXF input")
     ap.add_argument("--dst", required=True, help="v6 midship DXF output")
     ap.add_argument("--log", default="", help="Optional JSON log path")
+    ap.add_argument("--spec", default="", help="Optional ship spec JSON for dynamic data-binding")
+    ap.add_argument("--struct", default="", help="Optional structure_components_2026.json path")
+    ap.add_argument("--d2", default="", help="Optional design2_results.json path")
     args = ap.parse_args(argv)
-    build_midship(Path(args.src), Path(args.dst), Path(args.log) if args.log else None)
+    build_midship(
+        Path(args.src), Path(args.dst),
+        Path(args.log) if args.log else None,
+        spec_path=Path(args.spec) if args.spec else None,
+        struct_path=Path(args.struct) if args.struct else None,
+        d2_path=Path(args.d2) if args.d2 else None,
+    )
     return 0
 
 

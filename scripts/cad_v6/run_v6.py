@@ -93,15 +93,32 @@ def main(argv=None) -> int:
         subprocess.run(plan1_cmd, check=True, env=env)
         src_dir = stage_dir
 
+    import json as _json
+    _spec_obj = _json.loads(spec_path.read_text(encoding="utf-8")) if spec_path.exists() else {}
+    _ship_name = os.environ.get("SHIP_STUDIO_SHIP_NAME") or str((_spec_obj.get("project") or {}).get("ship_name") or "宁东湖 282")
+    _ship_tag = _ship_name.replace(" ", "")
+    _struct_p = out_dir / "structure_components_2026.json"
+    _d2_p = out_dir / "design2_results.json"
+
     m_src = src_dir / V.SHEET_INFO["midship"]["dxf"]
     b_src = src_dir / V.SHEET_INFO["basic"]["dxf"]
-    m_dst = out_dir / V.SHEET_INFO["midship"]["dxf"]
-    b_dst = out_dir / V.SHEET_INFO["basic"]["dxf"]
+    m_dst = out_dir / f"中横剖面图-{_ship_tag}.dxf"
+    b_dst = out_dir / f"基本结构图-{_ship_tag}.dxf"
 
     print("[cad_v6] STAGE2 build_midship ->", m_dst, flush=True)
-    v6_midship.build_midship(m_src, m_dst, out_dir / "v6_midship_log.json")
+    v6_midship.build_midship(
+        m_src, m_dst, out_dir / "v6_midship_log.json",
+        spec_path=spec_path,
+        struct_path=_struct_p if _struct_p.exists() else None,
+        d2_path=_d2_p if _d2_p.exists() else None,
+    )
     print("[cad_v6] STAGE2 build_basic   ->", b_dst, flush=True)
-    v6_basic.build_basic(b_src, b_dst, out_dir / "v6_basic_log.json")
+    v6_basic.build_basic(
+        b_src, b_dst, out_dir / "v6_basic_log.json",
+        spec_path=spec_path,
+        struct_path=_struct_p if _struct_p.exists() else None,
+        d2_path=_d2_p if _d2_p.exists() else None,
+    )
 
     if stage_dir is not None and not args.keep_stage:
         shutil.rmtree(stage_dir, ignore_errors=True)

@@ -34,11 +34,22 @@ D1_PATH = os.path.join(_out_dir, "design1_results.json")
 OUT_JSON = os.path.join(_out_dir, "design2_results.json")
 OUT_XLSX = os.path.join(_out_dir, "结构计算及剖面模数校核_2026.xlsx")
 
-REH = 235.0
-E_STEEL = 206000.0
-MU = 0.30
-K_MAT = 1.0
+_SPEC_INIT = json.load(open(SPEC_PATH, encoding="utf-8")) if os.path.exists(SPEC_PATH) else {}
+_MAT_INIT = _SPEC_INIT.get("material", {})
+REH = float(_MAT_INIT.get("ReH_MPa", 235.0))
+E_STEEL = float(_MAT_INIT.get("E_MPa", 206000.0))
+MU = float(_MAT_INIT.get("poisson", 0.30))
+K_MAT = float(_MAT_INIT.get("K_factor", 1.0))
+SIGMA_S_LIM = round(137.0 / K_MAT, 2)
+SIGMA_V_LIM = round(157.0 / K_MAT, 2)
+TAU_S_LIM = round(80.0 / K_MAT, 2)
+TAU_V_LIM = round(91.0 / K_MAT, 2)
 PI2 = math.pi ** 2
+
+def _load_case_short(spec_obj: Optional[Dict] = None) -> str:
+    import re as _re
+    raw = os.environ.get("SHIP_STUDIO_LOAD_CASE") or str(((spec_obj or {}).get("project") or {}).get("load_case") or "满载出港工况")
+    return _re.sub(r"[（(][^）)]*[）)]", "", raw).strip() or "满载出港工况"
 
 def r4(x, n=4):
     return None if x is None else round(float(x), n)
@@ -272,7 +283,7 @@ def build_buckling(section, params, geo, total_M_env, I, zn):
     def sigma_at(z):
         return 10.0 * total_M_env * abs(z - zn) / I
     # 1) 强力甲板横骨架板格 §2.2.5.9
-    t = geo["t_deck_mm"]; s = 0.6; l = geo["deck_strip_width_m"]; K = 1.0; psi = 1.0
+    t = geo["t_deck_mm"]; s = float(geo.get("s_frame_m", 0.6)); l = geo["deck_strip_width_m"]; K = K_MAT; psi = 1.0
     dt = delta_thickness(t, "strength_deck"); tb = t - dt
     sE = sigma_E_trans(tb, s, l, K, psi); scr, note = sigma_cr_from(sE)
     Cy_11 = 0.75 / (l / s + 1.0)
@@ -296,7 +307,7 @@ def build_buckling(section, params, geo, total_M_env, I, zn):
                     branch=note + "；§2.2.5.11: σu=(1−2Cy)σE+Cy·ReH, Cy=0.75/(l/s+1), 允许压应力≤0.8σu"))
     # 2) 连续舱口围板板格（纵骨架式板格 §2.2.5.8；2 个板格：下/上）
     t = geo["t_coaming_mm"]; dt = delta_thickness(t, "coaming"); tb = t - dt
-    s = 0.50; l = 1.80
+    s = 0.50; l = float(geo.get("s_strong_m", 1.80))
     for idx, (za, zb) in enumerate([(z_cb, z_cb + 0.5), (z_cb + 0.5, z_t)], start=1):
         psi = clamp((za - zn) / (zb - zn), 0.0, 1.0)
         cy = 8.4 / (psi + 1.1)
@@ -374,7 +385,7 @@ def build_comparison(params, geo, section):
     I0_old = 3.5 * W0_old * L * 1e-2
     t_deck_old = 0.6 * math.sqrt(1.0 * (L + 85.0))
     # §8.4.2.5 实肋板端部抗剪面积（动态，避免写死旧值）
-    _nu = 0.65; _tanp = math.tan(math.radians(37.0)); _g = 9.81
+    _nu = float(geo.get("nu_bulk", 0.65)); _tanp = math.tan(math.radians(float(geo.get("phi_deg", 37.0)))); _g = 9.81
     _B_H = geo["b_inner_m"]; _l_H = geo["hold_len_m"]; _M_C = float(geo.get("cargo_total_t", 1617.0))
     _h1 = (_nu * _M_C - (_B_H ** 2 / 4.0) * _tanp * (_l_H - _B_H)
            - (1.0 / 6.0) * (_B_H ** 3) * _tanp) / (_B_H * _l_H)
@@ -384,8 +395,8 @@ def build_comparison(params, geo, section):
     _Pf = _Pbs - (2.0 / 3.0) * geo["d"] * _g
     _yend = _B_H / 2.0; _sf = geo["s_floor_m"]
     _Qy = _Pf * _yend * _sf - (_g / (2.0 * _nu)) * _yend ** 2 * _tanp * _sf
-    A_shear_req_cmp = 10.0 * _Qy / (0.80 * (235.0 / math.sqrt(3.0)))
-    A_shear_act_cmp = geo["h_db_m"] * 1000.0 * geo["t_bottom_mm"] / 100.0
+    A_shear_req_cmp = 10.0 * _Qy / (0.80 * (REH / math.sqrt(3.0)))
+    A_shear_act_cmp = geo["h_db_m"] * 1000.0 * float(geo.get("t_floor_mm", geo["t_bottom_mm"])) / 100.0
     _wt_frs = geo.get("wing_bulk_frames", [26, 38, 54, 66, 78])
     _wt_fr_txt = "Fr" + "/".join(str(x) for x in _wt_frs)
     _sp_b = geo.get("wt_spacings_before_m", [7.2, 9.6, 7.2, 7.2])
@@ -686,9 +697,11 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional
     _spec_dims = (spec or {}).get("principal_dims", {})
     _spec_mat = (spec or {}).get("material", {})
     _ship_name = str((spec or {}).get("project", {}).get("ship_name", out.get("meta", {}).get("ship", "NDH282")))
+    _lc_short = _load_case_short(spec)
+    _lc_tag = _lc_short.replace("工况", "")
     ws1["A1"] = f"{_ship_name} — CCS《钢质内河船舶建造规范》（2026）结构计算及剖面模数校核"; ws1["A1"].font = title_font
-    ws1["A2"] = "A级航区满载出港工况；全船构件规范选型、中横剖面模数与强度/屈曲校核"
-    ws1["A3"] = "依据：总布置图、型线图及稳性计算书（A 级满载出港）+ CCS《钢质内河船舶建造规范》（2026）第 1 篇第 1/2/8 章"
+    ws1["A2"] = f"A级航区{_lc_short}；全船构件规范选型、中横剖面模数与强度/屈曲校核"
+    ws1["A3"] = f"依据：总布置图、型线图及稳性计算书（A 级{_lc_tag}）+ CCS《钢质内河船舶建造规范》（2026）第 1 篇第 1/2/8 章"
     ws1["A5"] = "一、主尺度与材料参数"; ws1["A5"].font = bold
     param_rows = [
         ("L (m)", float(geo["L"])), ("B (m)", float(geo["B"])), ("D (m)", float(geo["D"])), ("d (m)", float(geo["d"])),
@@ -853,22 +866,22 @@ def main():
                 "tau_outer_MPa": round(tau_o, 4), "tau_inner_MPa": round(tau_i, 4),
                 "tau_max_MPa": round(max(tau_o, tau_i), 4),
                 "tau_outer_design105_110_MPa": round(K_outer * beta * (1.1 * Ns + (Fw_env if F_kN > Ns * 1.01 else 0.0)) * S_above / (I * sum_t_nA), 4),
-                "limit_MPa": 80.0, "pass": bool(max(tau_o, tau_i) <= 80.0 + 1e-9)}
+                "limit_MPa": TAU_S_LIM, "pass": bool(max(tau_o, tau_i) <= TAU_S_LIM + 1e-9)}
     shear_s = shear_block(Ns)
-    shear_s["limit_MPa"] = 80.0
-    shear_s["pass"] = bool(shear_s["tau_max_MPa"] <= 80.0)
+    shear_s["limit_MPa"] = TAU_S_LIM
+    shear_s["pass"] = bool(shear_s["tau_max_MPa"] <= TAU_S_LIM + 1e-9)
     shear_v = shear_block(Ns + Fw_env)
-    shear_v["limit_MPa"] = 91.0
-    shear_v["pass"] = bool(shear_v["tau_max_MPa"] <= 91.0)
+    shear_v["limit_MPa"] = TAU_V_LIM
+    shear_v["pass"] = bool(shear_v["tau_max_MPa"] <= TAU_V_LIM + 1e-9)
     shear_v_mid = shear_block(Ns + Fw_mid)
-    shear_v_mid["limit_MPa"] = 91.0
-    shear_v_mid["pass"] = bool(shear_v_mid["tau_max_MPa"] <= 91.0)
+    shear_v_mid["limit_MPa"] = TAU_V_LIM
+    shear_v_mid["pass"] = bool(shear_v_mid["tau_max_MPa"] <= TAU_V_LIM + 1e-9)
     shear_s_d = shear_block(Ns_d)
-    shear_s_d["limit_MPa"] = 80.0
-    shear_s_d["pass"] = bool(shear_s_d["tau_max_MPa"] <= 80.0)
+    shear_s_d["limit_MPa"] = TAU_S_LIM
+    shear_s_d["pass"] = bool(shear_s_d["tau_max_MPa"] <= TAU_S_LIM + 1e-9)
     shear_v_d = shear_block(Ns_d + Fw_env)
-    shear_v_d["limit_MPa"] = 91.0
-    shear_v_d["pass"] = bool(shear_v_d["tau_max_MPa"] <= 91.0)
+    shear_v_d["limit_MPa"] = TAU_V_LIM
+    shear_v_d["pass"] = bool(shear_v_d["tau_max_MPa"] <= TAU_V_LIM + 1e-9)
     # 波浪 M1 参考应力
     ref_wave = ext.get("m1_r125_wave_total", {})
     m1_ref = {}
@@ -878,17 +891,18 @@ def main():
             m1_ref[kind] = {"M_total_abs_kNm": round(M_abs, 2),
                             "sigma_deck_VD_ref_MPa": round(10.0 * M_abs / W_deck_vd, 2),
                             "sigma_bottom_ref_MPa": round(10.0 * M_abs / W_bottom, 2)}
+    _lc_tag = _load_case_short(spec).replace("工况", "")
     stress = {
         "static": {"M_kNm": round(Ms, 4), "W_deck_VD_used": round(W_deck_vd, 2),
                    "W_bottom_used": round(W_bottom, 2),
                    "sigma_deck_VD_MPa": round(sig_s_deck, 3),
-                   "sigma_bottom_MPa": round(sig_s_bot, 3), "limit_MPa": 137.0,
-                   "pass": bool(max(sig_s_deck, sig_s_bot) <= 137.0 + 1e-9)},
+                   "sigma_bottom_MPa": round(sig_s_bot, 3), "limit_MPa": SIGMA_S_LIM,
+                   "pass": bool(max(sig_s_deck, sig_s_bot) <= SIGMA_S_LIM + 1e-9)},
         "voyage": {"M_kNm": round(M_voy, 4), "Mw_kNm": round(Mw, 4),
                    "W_deck_VD_used": round(W_deck_vd, 2), "W_bottom_used": round(W_bottom, 2),
                    "sigma_deck_VD_MPa": round(sig_v_deck, 3),
-                   "sigma_bottom_MPa": round(sig_v_bot, 3), "limit_MPa": 157.0,
-                   "pass": bool(max(sig_v_deck, sig_v_bot) <= 157.0 + 1e-9)},
+                   "sigma_bottom_MPa": round(sig_v_bot, 3), "limit_MPa": SIGMA_V_LIM,
+                   "pass": bool(max(sig_v_deck, sig_v_bot) <= SIGMA_V_LIM + 1e-9)},
         "design_margin_105M_110N": {
             "M_static_kNm": round(Ms_d, 4), "N_static_kN": round(Ns_d, 3),
             "M_voyage_kNm": round(M_voy_d, 4),
@@ -896,13 +910,13 @@ def main():
             "sigma_static_bottom_MPa": round(sig_s_bot_d, 3),
             "sigma_voyage_deck_MPa": round(sig_v_deck_d, 3),
             "sigma_voyage_bottom_MPa": round(sig_v_bot_d, 3),
-            "pass_static_137": bool(max(sig_s_deck_d, sig_s_bot_d) <= 137.0 + 1e-9),
-            "pass_voyage_157": bool(max(sig_v_deck_d, sig_v_bot_d) <= 157.0 + 1e-9)},
+            "pass_static_137": bool(max(sig_s_deck_d, sig_s_bot_d) <= SIGMA_S_LIM + 1e-9),
+            "pass_voyage_157": bool(max(sig_v_deck_d, sig_v_bot_d) <= SIGMA_V_LIM + 1e-9)},
         "shear_static": shear_s, "shear_voyage": shear_v,
         "shear_voyage_KF07_mid": shear_v_mid,
         "shear_design_margin": {"static_110N": shear_s_d, "voyage_110N_plus_Fw_env": shear_v_d},
         "m1_wave_total_reference": m1_ref,
-        "governing_notes": f"静水M_s取M1满载出港极值{-Ms:.2f} kN·m（中垂）；航行组合取|M_s|+Mw={M_voy:.2f} kN·m；剪应力采用表2.2.4.11第3行双舷大舱口 K0=0.84(外舷),K1=1.2(内舷),β=1.0；同时列出+5%M/+10%N余量值与KF=0.7中段剪力值。",
+        "governing_notes": f"静水M_s取M1{_lc_tag}极值{-Ms:.2f} kN·m（中垂）；航行组合取|M_s|+Mw={M_voy:.2f} kN·m；剪应力采用表2.2.4.11第3行双舷大舱口 K0=0.84(外舷),K1=1.2(内舷),β=1.0；同时列出+5%M/+10%N余量值与KF=0.7中段剪力值。",
     }
     # 屈曲
     buckling = build_buckling(section, params, geo, M_voy, I, zn)
@@ -959,10 +973,10 @@ def main():
             "W_bottom_ge_W0": bool(W_bottom >= params["W0"]),
             "W_deck_VD_ge_W0": bool(W_deck_vd >= params["W0"]),
             "I_ge_I0": bool(I >= params["I0"]),
-            "static_stress_le_137": bool(max(sig_s_deck, sig_s_bot) <= 137.0),
-            "voyage_stress_le_157": bool(max(sig_v_deck, sig_v_bot) <= 157.0),
-            "shear_static_le_80": bool(shear_s["tau_max_MPa"] <= 80.0),
-            "shear_voyage_le_91": bool(shear_v["tau_max_MPa"] <= 91.0),
+            "static_stress_le_137": bool(max(sig_s_deck, sig_s_bot) <= SIGMA_S_LIM + 1e-9),
+            "voyage_stress_le_157": bool(max(sig_v_deck, sig_v_bot) <= SIGMA_V_LIM + 1e-9),
+            "shear_static_le_80": bool(shear_s["tau_max_MPa"] <= TAU_S_LIM + 1e-9),
+            "shear_voyage_le_91": bool(shear_v["tau_max_MPa"] <= TAU_V_LIM + 1e-9),
             "buckling_all_pass": bool(buck_ok),
             "components_all_pass": bool(struct["meta"]["all_components_pass"]),
             "overall_pass": design_ok,
@@ -970,10 +984,10 @@ def main():
                 "W_bottom_over_W0": round(W_bottom / params["W0"], 4),
                 "W_deck_over_W0": round(W_deck_vd / params["W0"], 4),
                 "I_over_I0": round(I / params["I0"], 4),
-                "sigma_static_util": round(max(sig_s_deck, sig_s_bot) / 137.0, 4),
-                "sigma_voyage_util": round(max(sig_v_deck, sig_v_bot) / 157.0, 4),
-                "tau_static_util": round(shear_s["tau_max_MPa"] / 80.0, 4),
-                "tau_voyage_util": round(shear_v["tau_max_MPa"] / 91.0, 4),
+                "sigma_static_util": round(max(sig_s_deck, sig_s_bot) / SIGMA_S_LIM, 4),
+                "sigma_voyage_util": round(max(sig_v_deck, sig_v_bot) / SIGMA_V_LIM, 4),
+                "tau_static_util": round(shear_s["tau_max_MPa"] / TAU_S_LIM, 4),
+                "tau_voyage_util": round(shear_v["tau_max_MPa"] / TAU_V_LIM, 4),
             }
         },
         "assumptions_ledger": assumptions,

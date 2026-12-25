@@ -27,6 +27,8 @@ DM = get_doc_meta()
 SHIP_NAME = DM["ship_name"]
 SHIP_TAG = DM["ship_tag"]
 CLASS_NAME = DM["class_name"]
+LC_SHORT = DM["load_case_short"]
+LC_TAG = DM["load_case_tag"]
 GEO = D2["design_geometry"]
 PAR = D2["parameters"]
 SEC = D2["section"]
@@ -36,6 +38,10 @@ CLOS = D2["closure"]
 GEO1 = S["design_geometry"]
 _N_COMPS = int(S["meta"]["component_count"])
 _N_LONG = int(GEO.get("n_bottom_long_total", 8))
+SIG_S_LIM = float(STRESS["static"]["limit_MPa"])
+SIG_V_LIM = float(STRESS["voyage"]["limit_MPa"])
+TAU_S_LIM = float(STRESS["shear_static"]["limit_MPa"])
+TAU_V_LIM = float(STRESS["shear_voyage"]["limit_MPa"])
 
 DOCX = OUT / f"《总纵强度计算书》-{SHIP_TAG}.docx"
 PDF = OUT / f"《总纵强度计算书》-{SHIP_TAG}.pdf"
@@ -73,10 +79,10 @@ add_cover(
     doc,
     "《船舶结构设计课程设计（二）》",
     f"“{SHIP_NAME}”船体总纵强度计算书（CCS 2026）",
-    "满载出港工况 · 内河 A 级航区 · 全船剖面与屈曲闭环",
+    f"{LC_SHORT} · 内河 A 级航区 · 全船剖面与屈曲闭环",
     [
         ("班    级", CLASS_NAME),
-        ("航区工况", "内河 A 级航区 · 满载出港工况"),
+        ("航区工况", f"内河 A 级航区 · {LC_SHORT}"),
         ("规范依据", "CCS《钢质内河船舶建造规范》（2026）"),
         ("计算依据", "《船舶结构设计1》总纵外力计算与《结构规范计算书》构件选型"),
     ],
@@ -86,14 +92,14 @@ add_toc(doc, OUTLINE)
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[0]["title"], 1)
 heading(doc, OUTLINE[1]["title"], 2)
-para(doc, f"本计算书依据 CCS《钢质内河船舶建造规范》（2026）§2.2 总纵强度与 §8.2 大舱口船舶补充规定，对“{SHIP_NAME}”满载出港工况进行全船总纵弯曲正应力、剪切应力与板格/纵骨屈曲校核。"
-          f"设计外力取自《船舶结构设计1》满载出港静水与波浪载荷计算结果，中横剖面几何、应力与屈曲结果取自《结构规范计算书》构件选型成果；规范基本参数 W0={f(PAR['W0'],2)} cm²·m、I0={f(PAR['I0'],2)} cm²·m²、"
+para(doc, f"本计算书依据 CCS《钢质内河船舶建造规范》（2026）§2.2 总纵强度与 §8.2 大舱口船舶补充规定，对“{SHIP_NAME}”{LC_SHORT}进行全船总纵弯曲正应力、剪切应力与板格/纵骨屈曲校核。"
+          f"设计外力取自《船舶结构设计1》{LC_TAG}静水与波浪载荷计算结果，中横剖面几何、应力与屈曲结果取自《结构规范计算书》构件选型成果；规范基本参数 W0={f(PAR['W0'],2)} cm²·m、I0={f(PAR['I0'],2)} cm²·m²、"
           f"Mw={f(PAR['Mw_CCS'],2)} kN·m、Fw={f(PAR['Fw_CCS_mid'],2)}/{f(PAR['Fw_CCS_env'],2)} kN（中段 KF=0.7 / 包络 KF=1.0）。")
 ext = D1["static_equilibrium"]["load"]["extremes"]
 marg = STRESS["design_margin_105M_110N"]
 rows1 = [
-    ["静水弯矩极值 M_s", "满载出港静水", f(ext["M_kNm"]["max_abs"]["value"], 2), "kN·m", f"x_mid={f(ext['M_kNm']['max_abs']['x_mid_m'],2)} m，等效站 {f(ext['M_kNm']['max_abs']['station_equiv'],3)}"],
-    ["静水剪力极值 N_s", "满载出港静水", f(ext["N_kN"]["max_abs"]["value"], 2), "kN", f"x_mid={f(ext['N_kN']['max_abs']['x_mid_m'],2)} m，等效站 {f(ext['N_kN']['max_abs']['station_equiv'],3)}"],
+    ["静水弯矩极值 M_s", f"{LC_TAG}静水", f(ext["M_kNm"]["max_abs"]["value"], 2), "kN·m", f"x_mid={f(ext['M_kNm']['max_abs']['x_mid_m'],2)} m，等效站 {f(ext['M_kNm']['max_abs']['station_equiv'],3)}"],
+    ["静水剪力极值 N_s", f"{LC_TAG}静水", f(ext["N_kN"]["max_abs"]["value"], 2), "kN", f"x_mid={f(ext['N_kN']['max_abs']['x_mid_m'],2)} m，等效站 {f(ext['N_kN']['max_abs']['station_equiv'],3)}"],
     ["规范波浪附加弯矩 M_w", "§2.2.4.5", f(PAR["Mw_CCS"], 2), "kN·m", f"KM=1.0，Kw={f(PAR['Kw'],5)}，Cb规则截断{f(PAR['Cb_rule'],3)}"],
     ["规范波浪附加剪力 F_w（KF=0.7）", "§2.2.4.6", f(PAR["Fw_CCS_mid"], 2), "kN", "中段剪应力校核用"],
     ["规范波浪附加剪力 F_w（KF=1.0）", "§2.2.4.6", f(PAR["Fw_CCS_env"], 2), "kN", "包络剪应力校核用"],
@@ -103,17 +109,17 @@ rows1 = [
     ["+5%M 航行组合弯矩", "|M_s|+M_w 后再放大", f(marg["M_voyage_kNm"], 2), "kN·m", "与静水+波浪组合配套校核"],
 ]
 add_table(doc, ["外力项目", "来源 / 条款", "数值", "单位", "说明"], rows1, [4.0, 2.6, 2.2, 1.2, 6.6],
-          title="表1-1 满载出港工况总纵强度设计外力汇总表", font_size=8.1,
+          title=f"表1-1 {LC_SHORT}总纵强度设计外力汇总表", font_size=8.1,
           aligns=["left", "left", "center", "center", "left"])
-para(doc, f"静水载荷由满载出港重量分布与 20 站邦戎曲线浮力积分求得：q=W-b（向下为正），N=∫q dx，M=∫N dx；静水 M_s={f(ext['M_kNm']['max_abs']['value'],2)} kN·m（中垂），"
+para(doc, f"静水载荷由{LC_TAG}重量分布与 20 站邦戎曲线浮力积分求得：q=W-b（向下为正），N=∫q dx，M=∫N dx；静水 M_s={f(ext['M_kNm']['max_abs']['value'],2)} kN·m（中垂），"
           f"静水剪力 N_s={f(ext['N_kN']['max_abs']['value'],2)} kN。波浪工况按坦谷波 r=1.25 m 中拱/中垂麦卡尔平衡得到，本计算书正应力采用静水与航行组合包络进行校核。")
 add_figure(doc, OUT / "figs" / "qnm_r125_hog_sag.png", "图1-1 静水/波浪工况 20 站剪力 N(x) 与弯矩 M(x) 包络", width_cm=13.5)
 
 heading(doc, OUTLINE[2]["title"], 2)
 para(doc, f"（1）静水工况：取 M_s={f(STRESS['static']['M_kNm'],2)} kN·m（中垂绝对值）与 W_甲板(VD)={f(STRESS['static']['W_deck_VD_used'],2)} cm²·m、W_底={f(STRESS['static']['W_bottom_used'],2)} cm²·m，"
-          f"正应力许用值 [σ_s]=137 MPa；静水剪力 F={f(STRESS['shear_static']['F_kN'],2)} kN，剪应力许用值 [τ_s]=80 MPa。")
-para(doc, f"（2）航行组合工况：M=|M_s|+M_w={f(STRESS['voyage']['M_total_kNm'] if False else STRESS['voyage']['M_kNm'],2)} kN·m，正应力许用值 [σ_1]=157 MPa；"
-          f"剪力按 F={f(STRESS['shear_voyage']['F_kN'],2)} kN（含 KF=1.0 波浪附加剪力包络）校核，剪应力许用值 [τ_1]=91 MPa，并同时列出 K_F=0.7 中段剪力工况 τ_max={f(STRESS['shear_voyage_KF07_mid']['tau_max_MPa'],2)} MPa。")
+          f"正应力许用值 [σ_s]={SIG_S_LIM:g} MPa；静水剪力 F={f(STRESS['shear_static']['F_kN'],2)} kN，剪应力许用值 [τ_s]={TAU_S_LIM:g} MPa。")
+para(doc, f"（2）航行组合工况：M=|M_s|+M_w={f(STRESS['voyage']['M_total_kNm'] if False else STRESS['voyage']['M_kNm'],2)} kN·m，正应力许用值 [σ_1]={SIG_V_LIM:g} MPa；"
+          f"剪力按 F={f(STRESS['shear_voyage']['F_kN'],2)} kN（含 KF=1.0 波浪附加剪力包络）校核，剪应力许用值 [τ_1]={TAU_V_LIM:g} MPa，并同时列出 K_F=0.7 中段剪力工况 τ_max={f(STRESS['shear_voyage_KF07_mid']['tau_max_MPa'],2)} MPa。")
 para(doc, f"（3）+5%M / +10%N 余量工况：M_s={f(marg['M_static_kNm'],2)} kN·m、航行组合弯矩 M₁={f(marg['M_voyage_kNm'],2)} kN·m、N_s={f(marg['N_static_kN'],2)} kN；"
           f"对应正应力 σ_s={f(marg['sigma_static_deck_MPa'],2)} MPa（甲板）/ {f(marg['sigma_static_bottom_MPa'],2)} MPa（船底）、σ_1={f(marg['sigma_voyage_deck_MPa'],2)} / {f(marg['sigma_voyage_bottom_MPa'],2)} MPa；剪应力相应放大到包络工况（K_F=1.0）τ_max={f(STRESS['shear_design_margin']['voyage_110N_plus_Fw_env']['tau_max_MPa'],2)} MPa。")
 para(doc, f"（4）《船舶结构设计1》麦卡尔法未作史密斯修正的参考值：中拱 M={f(STRESS['m1_wave_total_reference']['hog']['M_total_abs_kNm'],2)} kN·m 对应甲板/船底应力 {f(STRESS['m1_wave_total_reference']['hog']['sigma_deck_VD_ref_MPa'],2)}/{f(STRESS['m1_wave_total_reference']['hog']['sigma_bottom_ref_MPa'],2)} MPa；"
@@ -203,29 +209,29 @@ add_equation(
     doc,
     m_r("σ") + m_r("=") + m_frac(m_r("10") + m_r("M"), m_r("W"))
     + m_r("，  ", False)
-    + m_sub(m_r("σ"), m_r("s")) + m_r("≤137 MPa", False)
+    + m_sub(m_r("σ"), m_r("s")) + m_r(f"≤{SIG_S_LIM:g} MPa", False)
     + m_r("，  ", False)
-    + m_sub(m_r("σ"), m_r("1")) + m_r("≤157 MPa", False),
+    + m_sub(m_r("σ"), m_r("1")) + m_r(f"≤{SIG_V_LIM:g} MPa", False),
     eq_no="3-1",
 )
 nrows = []
 for label, obj, lim in [("静水工况", st, st["limit_MPa"]), ("航行组合工况", vy, vy["limit_MPa"]),
-                        ("静水 +5%M 余量", None, marg["sigma_static_deck_MPa"] if False else 137.0),
-                        ("航行 +5%M 余量", None, 157.0)]:
+                        ("静水 +5%M 余量", None, SIG_S_LIM),
+                        ("航行 +5%M 余量", None, SIG_V_LIM)]:
     if obj is not None:
         nrows.append([label, f(obj["M_kNm"], 2), f(obj["W_deck_VD_used"], 2), f(obj["W_bottom_used"], 2),
                       f(obj["sigma_deck_VD_MPa"], 3), f(obj["sigma_bottom_MPa"], 3), f(lim, 1), "满足" if obj.get("pass") else "不满足"])
     elif label.startswith("静水"):
         nrows.append([label, f(marg["M_static_kNm"], 2), f(SEC["W_deck_VD_cm2m"], 2), f(SEC["W_bottom_cm2m"], 2),
-                      f(marg["sigma_static_deck_MPa"], 3), f(marg["sigma_static_bottom_MPa"], 3), "137.0", "满足" if marg.get("pass_static_137") else "不满足"])
+                      f(marg["sigma_static_deck_MPa"], 3), f(marg["sigma_static_bottom_MPa"], 3), f(SIG_S_LIM, 1), "满足" if marg.get("pass_static_137") else "不满足"])
     else:
         nrows.append([label, f(marg["M_voyage_kNm"], 2), f(SEC["W_deck_VD_cm2m"], 2), f(SEC["W_bottom_cm2m"], 2),
-                      f(marg["sigma_voyage_deck_MPa"], 3), f(marg["sigma_voyage_bottom_MPa"], 3), "157.0", "满足" if marg.get("pass_voyage_157") else "不满足"])
+                      f(marg["sigma_voyage_deck_MPa"], 3), f(marg["sigma_voyage_bottom_MPa"], 3), f(SIG_V_LIM, 1), "满足" if marg.get("pass_voyage_157") else "不满足"])
 add_table(doc, ["工况", "M (kN·m)", "W_甲板(VD) (cm²·m)", "W_底 (cm²·m)", "σ甲板 (MPa)", "σ船底 (MPa)", "许用 (MPa)", "判定"], nrows,
           [2.7, 2.0, 2.4, 2.2, 1.95, 1.95, 1.6, 1.2], title="表3-1 总纵弯曲正应力校核表（§2.2.2 / §2.2.4）",
           font_size=8.2, aligns=["left"] + ["center"] * 7)
-para(doc, f"静水工况甲板/船底正应力 σ_s={f(st['sigma_deck_VD_MPa'],2)}/{f(st['sigma_bottom_MPa'],2)} MPa≤137 MPa（利用率 {f(CLOS['margins']['sigma_static_util'],4)}）；"
-          f"航行组合工况 σ_1={f(vy['sigma_deck_VD_MPa'],2)}/{f(vy['sigma_bottom_MPa'],2)} MPa≤157 MPa（利用率 {f(CLOS['margins']['sigma_voyage_util'],4)}）；"
+para(doc, f"静水工况甲板/船底正应力 σ_s={f(st['sigma_deck_VD_MPa'],2)}/{f(st['sigma_bottom_MPa'],2)} MPa≤{SIG_S_LIM:g} MPa（利用率 {f(CLOS['margins']['sigma_static_util'],4)}）；"
+          f"航行组合工况 σ_1={f(vy['sigma_deck_VD_MPa'],2)}/{f(vy['sigma_bottom_MPa'],2)} MPa≤{SIG_V_LIM:g} MPa（利用率 {f(CLOS['margins']['sigma_voyage_util'],4)}）；"
           f"+5%M 余量后静水/航行分别为 {f(marg['sigma_static_deck_MPa'],2)}/{f(marg['sigma_static_bottom_MPa'],2)} 与 {f(marg['sigma_voyage_deck_MPa'],2)}/{f(marg['sigma_voyage_bottom_MPa'],2)} MPa，均满足许用值要求。")
 
 heading(doc, OUTLINE[9]["title"], 2)
@@ -235,9 +241,9 @@ add_equation(
     doc,
     m_r("τ") + m_r("=") + m_frac(m_r("K") + m_r("β") + m_r("F") + m_r("S"), m_r("I") + m_r("∑") + m_r("t"))
     + m_r("，  ", False)
-    + m_sub(m_r("τ"), m_r("s")) + m_r("≤80 MPa", False)
+    + m_sub(m_r("τ"), m_r("s")) + m_r(f"≤{TAU_S_LIM:g} MPa", False)
     + m_r("，  ", False)
-    + m_sub(m_r("τ"), m_r("1")) + m_r("≤91 MPa", False),
+    + m_sub(m_r("τ"), m_r("1")) + m_r(f"≤{TAU_V_LIM:g} MPa", False),
     eq_no="3-2",
 )
 srows = []
@@ -252,8 +258,8 @@ add_table(doc, ["工况", "F (kN)", "S (cm²·m)", "Σt (mm)", "K0", "K1", "τ�
           aligns=["left"] + ["center"] * 10)
 para(doc, f"中和轴以上静矩 S={f(sh_s['S_cm2m'],2)} cm²·m，中和轴处受剪板厚之和 Σt={f(sh_s['sum_t_mm'],1)} mm，I={f(sh_s['I_used'],2)} cm²·m²；"
           f"表 2.2.4.11 第 3 行双舷大舱口取 K0={f(sh_s['K_outer'],2)}、K1={f(sh_s['K_inner'],2)}、β={f(sh_s['beta'],1)}。"
-          f"静水 τ_max={f(sh_s['tau_max_MPa'],2)} MPa≤80 MPa，航行 τ_max={f(sh_v['tau_max_MPa'],2)} MPa≤91 MPa；"
-          f"K_F=0.7 中段 τ_max={f(sh_k['tau_max_MPa'],2)} MPa；+10%N/含波浪包络余量最大 {f(sh_m2['tau_max_MPa'],2)} MPa≤91 MPa，均满足要求。")
+          f"静水 τ_max={f(sh_s['tau_max_MPa'],2)} MPa≤{TAU_S_LIM:g} MPa，航行 τ_max={f(sh_v['tau_max_MPa'],2)} MPa≤{TAU_V_LIM:g} MPa；"
+          f"K_F=0.7 中段 τ_max={f(sh_k['tau_max_MPa'],2)} MPa；+10%N/含波浪包络余量最大 {f(sh_m2['tau_max_MPa'],2)} MPa≤{TAU_V_LIM:g} MPa，均满足要求。")
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[10]["title"], 1)
@@ -334,18 +340,18 @@ crows = [
     ["船底剖面模数 W_底 / W_0", f(SEC["W_bottom_cm2m"], 2), f(PAR["W0"], 2), f(mg["W_bottom_over_W0"], 2), "满足" if CLOS["W_bottom_ge_W0"] else "不满足"],
     ["甲板剖面模数 W_甲板(VD) / W_0", f(SEC["W_deck_VD_cm2m"], 2), f(PAR["W0"], 2), f(mg["W_deck_over_W0"], 3), "满足" if CLOS["W_deck_VD_ge_W0"] else "不满足"],
     ["惯性矩 I / I_0", f(SEC["I_total_cm2m2"], 2), f(PAR["I0"], 2), f(mg["I_over_I0"], 3), "满足" if CLOS["I_ge_I0"] else "不满足"],
-    ["静水正应力 / 137 MPa", f(st["sigma_deck_VD_MPa"], 2), "137.0", f(mg["sigma_static_util"], 4), "满足" if CLOS["static_stress_le_137"] else "不满足"],
-    ["航行正应力 / 157 MPa", f(vy["sigma_deck_VD_MPa"], 2), "157.0", f(mg["sigma_voyage_util"], 4), "满足" if CLOS["voyage_stress_le_157"] else "不满足"],
-    ["静水剪应力 / 80 MPa", f(sh_s["tau_max_MPa"], 2), "80.0", f(mg["tau_static_util"], 4), "满足" if CLOS["shear_static_le_80"] else "不满足"],
-    ["航行剪应力 / 91 MPa", f(sh_v["tau_max_MPa"], 2), "91.0", f(mg["tau_voyage_util"], 4), "满足" if CLOS["shear_voyage_le_91"] else "不满足"],
+    [f"静水正应力 / {SIG_S_LIM:g} MPa", f(st["sigma_deck_VD_MPa"], 2), f(SIG_S_LIM, 1), f(mg["sigma_static_util"], 4), "满足" if CLOS["static_stress_le_137"] else "不满足"],
+    [f"航行正应力 / {SIG_V_LIM:g} MPa", f(vy["sigma_deck_VD_MPa"], 2), f(SIG_V_LIM, 1), f(mg["sigma_voyage_util"], 4), "满足" if CLOS["voyage_stress_le_157"] else "不满足"],
+    [f"静水剪应力 / {TAU_S_LIM:g} MPa", f(sh_s["tau_max_MPa"], 2), f(TAU_S_LIM, 1), f(mg["tau_static_util"], 4), "满足" if CLOS["shear_static_le_80"] else "不满足"],
+    [f"航行剪应力 / {TAU_V_LIM:g} MPa", f(sh_v["tau_max_MPa"], 2), f(TAU_V_LIM, 1), f(mg["tau_voyage_util"], 4), "满足" if CLOS["shear_voyage_le_91"] else "不满足"],
     ["9 项板格/纵骨屈曲", "全部 ≤ 允许值", "全部满足", "—", "满足" if CLOS["buckling_all_pass"] else "不满足"],
     [f"{_N_COMPS} 项全船构件选型", "全部通过", "全部满足", "—", "满足" if CLOS["components_all_pass"] else "不满足"],
 ]
 add_table(doc, ["校核项目", "实算/实取", "许用/要求", "裕度/利用率", "判定"], crows, [5.6, 3.1, 2.6, 3.0, 2.3],
           title="表5-2 总纵强度与结构规范综合闭环结论表", font_size=8.2,
           aligns=["left", "center", "center", "center", "center"])
-para(doc, f"综合结论：本船满载出港工况下，最小剖面模数与惯性矩均满足 CCS 2026 §2.2.2 要求（W_底={f(SEC['W_bottom_cm2m'],2)}≥W0={f(PAR['W0'],2)}，W_甲板(V_D)={f(SEC['W_deck_VD_cm2m'],2)}≥W0，I={f(SEC['I_total_cm2m2'],2)}≥I0={f(PAR['I0'],2)}）；"
-          f"静水/航行正应力分别 {f(st['sigma_deck_VD_MPa'],2)}/{f(vy['sigma_deck_VD_MPa'],2)} MPa≤137/157 MPa，剪应力 {f(sh_s['tau_max_MPa'],2)}/{f(sh_v['tau_max_MPa'],2)} MPa≤80/91 MPa；"
+para(doc, f"综合结论：本船{LC_SHORT}下，最小剖面模数与惯性矩均满足 CCS 2026 §2.2.2 要求（W_底={f(SEC['W_bottom_cm2m'],2)}≥W0={f(PAR['W0'],2)}，W_甲板(V_D)={f(SEC['W_deck_VD_cm2m'],2)}≥W0，I={f(SEC['I_total_cm2m2'],2)}≥I0={f(PAR['I0'],2)}）；"
+          f"静水/航行正应力分别 {f(st['sigma_deck_VD_MPa'],2)}/{f(vy['sigma_deck_VD_MPa'],2)} MPa≤{SIG_S_LIM:g}/{SIG_V_LIM:g} MPa，剪应力 {f(sh_s['tau_max_MPa'],2)}/{f(sh_v['tau_max_MPa'],2)} MPa≤{TAU_S_LIM:g}/{TAU_V_LIM:g} MPa；"
           f"B01–B09 共 9 项屈曲校核全部通过；全船 {_N_COMPS} 项构件规范校核均满足要求。综合校核合格，总纵强度满足规范要求，结构设计可行。")
 
 finalize(doc, f"《总纵强度计算书》-{SHIP_TAG}", "CCS 2026 总纵强度校核")

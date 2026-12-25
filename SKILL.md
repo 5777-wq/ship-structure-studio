@@ -3,22 +3,24 @@ name: ship-structure-studio
 description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环（含 Excel COM 公式缓存持久化）、四模式 CAD 成图（推荐有原院母图时用 v6 `template_surgical` 基于 v4 原地精修引擎，另有 v5-R2 `template_topology_fixed`、v4 `template_in_place` 与默认 V3 纯代码 Shapely 兜底）、参数化 M4 嵌图裁剪、三份 DOCX/PDF 正式计算书与目录真实页码回写及手写精简版，并内置 R1–R4 + R3V6/R3V5 门禁及多版本控制器。
 ---
 
-# ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill（v1.3.0）
+# ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill（v1.4.0）
 
 ## 1. 适用范围与设计目标
 
-本 Skill 已通过**双实船**全链路确定性复现验证（`宁东湖 282` · 船海 1 班 `55.0 m` 与 `宁高翔 16` · 船海 4 班 `62.3 m`，均按 A 级航区满载出港），并配置 GitHub Actions 双船离线 CI（Python `3.11`/`3.13`）：
+本 Skill 已通过**三案例**全链路确定性复现验证（`宁东湖 282` A组基准 `55.0 m`、`宁东湖 282` B组差异化满载到港 `55.0 m`、`宁高翔 16` 船海 4 班 `62.3 m`），另有重散货（`ν=0.42`）真分支冒烟验证，并配置 GitHub Actions 三案例离线 CI（Python `3.11`/`3.13`）：
 
 - **输入**：一份主尺度/载荷/结构开关契约 JSON（见 `schemas/ship_structure_spec.schema.json`）、一份型值与邦戎真源 JSON；可选原院轮廓图框提取 JSON 与精确节点详图 JSON。
-- **输出**：M1 设计 1 结果与 3 张工程图、M2 CCS 2026 规范构件计算（宁东湖 282 为 105 项、宁高翔 16 为 109 项）+ 中横剖面模数/应力/屈曲闭环 + Excel、M3 A2 中横剖面图与 A1 基本结构图（DXF/DWG/矢量 PDF）+ 14 张高清切片、M4 三份 DOCX/PDF 正式计算书（目录页码两遍回写）+ 3 份手写精简版、R1–R4 / R3V6 门禁报告。
-- **v1.3.0 新增**：全链路多船参数化（含多跨舷舱自动循环插入制荡舱壁、`structural_geometry.t_deck_design_mm` 可选甲板设计板厚、`build_doc_*` / `build_handwritten_docs` / V3 CAD 全部去硬编码）、封面与船名 CLI 覆盖参数（`--ship-name`、`--class-name`、`--author`、`--student-id`、`--advisor`、`--date`）、`examples/ngx16_*.json` 第二实船示例、`.github/workflows/ci.yml` 离线双船回归与零泄露门禁（历史 `v1.2.1` 已同步 V7 精修：`29500×7400` 货舱口、`4×R900/R1350`、单条对角线、`$INSUNITS=4`、零上标 `²`、`§2.2.1.1` 与主机基座 `8.5 mm` 口径）。
+- **输出**：M1 设计 1 结果与 3 张工程图、M2 CCS 2026 规范构件计算（A组 105 项、B组差异化 103 项、宁高翔 16 109 项）+ 中横剖面模数/应力/屈曲闭环 + Excel、M3 A2 中横剖面图与 A1 基本结构图（DXF/DWG/矢量 PDF）+ 14 张高清切片、M4 三份 DOCX/PDF 正式计算书（目录页码两遍回写）+ 3 份手写精简版、R1–R4 / R3V6 门禁报告。
+- **v1.4.0 新增**：6 类同班多组防撞车差异化开关（`weight_dist_mode`、`strong_frame_step_frames`、`profile_preference` 含折边板型材库、`sheerstrake_acts_as_fender` §2.3.5.3 真增厚、`bulk_stowage_factor_v_m3_t <= 0.45` 重散货真分支、`K_factor` 高强钢全链路缩放）、`--load-case` 全局工况联动（`满载出港/满载到港/空载到港` 零串词）、修复 `wing_tank_bays_fr` 4 等分免设制荡舱壁与 `P36` 面板宽回归、以及 `scripts/cad_v6/` **动态 JSON 数据绑定**、`examples/ndh282_variant_spec.json` 第三示例与三案例 CI。
+- **v1.3.0 历史**：全链路多船参数化、`structural_geometry.t_deck_design_mm`、封面/船名 CLI 覆盖参数、`examples/ngx16_*.json` 第二实船示例、双船离线 CI（`v1.2.1` 已同步 V7 精修：`29500×7400` 货舱口、`4×R900/R1350`、单条对角线、`$INSUNITS=4`、零上标 `²`、`§2.2.1.1` 与主机基座 `8.5 mm` 口径）。
 - **定位**：既是可复现工程基准，也是换船设计时的参数化起点。严禁把成果写成“只读固定数字”；所有结果由脚本从输入契约与真源计算生成。
 
 ## 2. 输入与参考真源
 
 | 文件 | 作用 |
 |---|---|
-| examples/ndh282_spec.json | 宁东湖 282（船海 1 班，55.0 m）主契约 v1.1.0-audited |
+| examples/ndh282_spec.json | 宁东湖 282（船海 1 班 A组，55.0 m，满载出港基准）主契约 v1.1.0-audited |
+| examples/ndh282_variant_spec.json | 宁东湖 282（船海 1 班 B组，55.0 m，满载到港差异化）第三示例（`trapezoid_alt` + 4 档强框 + 护舷材 + 槽钢优先 + 4 等分舷舱） |
 | examples/ndh282_offsets_and_bonjean_ref.json | 宁东湖 282 0–10 站实测型值、静水力与邦戎面积参考表 |
 | examples/ngx16_spec.json | 宁高翔 16（船海 4 班，62.3 m）第二实船主契约（含 `t_deck_design_mm=14.0`） |
 | examples/ngx16_offsets_and_bonjean_ref.json | 宁高翔 16 0–10 站实测型值、静水力与邦戎面积参考表 |
@@ -129,19 +131,26 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
       --stages calc1,calc2,cad,doc,verify_calc \
       --cad-mode code --no-autocad --no-word \
       --ship-name "宁高翔 16" --class-name "船海 4 班" \
-      --author "姓名" --student-id "20230001" --advisor "指导教师" --date "2026 年 12 月"
+      --author "姓名" --student-id "20230001" --advisor "指导教师" --date "2026 年 12 月" \
+      --load-case "满载到港工况"
 
-## 5A. 双船验证基准对照（v1.3.0）
+> `--load-case` 会注入环境变量 `SHIP_STUDIO_LOAD_CASE`，同步更新 `design1_results.json`、三份正式计算书、手写精简版、Excel `Sheet1!A2:A3` 及 `v6` 基本结构图备注，确保非出港工况零 `"满载出港"` 串词。
 
-| 指标 | 宁东湖 282（55.0 m） | 宁高翔 16（62.3 m） |
-|---|---|---|
-| 排水量 `Δ` (t) / 静水 `Tf / Ta` (m) | `2,138.86` / `4.3950 / 4.6378` | `2,926.27` / `4.5088 / 4.8970` |
-| `M_s` (kN·m) / `N_s` (kN) | `-34,227.77` / `-3,202.73` | `-49,121.99` / `-3,661.22` |
-| `W0` / `I0` / `Mw_CCS` | `1,804.97` / `2,421.82` / `10,887.74` | `2,692.92` / `4,296.26` / `16,223.92` |
-| `t_deck` / `A` / `z_n` / `I` | `12 mm` / `4,807.56` / `2.0163` / `18,523.97` | `14 mm` / `5,532.85` / `2.1158` / `24,153.02` |
-| `V_D` / `W_bottom` / `W_deck(V_D)` | `4.0965` / `9,187.33` / `4,521.93` | `4.2748` / `11,415.59` / `5,650.06` |
-| 航行 `σ` 甲/底 / `τ` / `B01` | `99.77 / 49.11` / `27.22` / `0.9268` | `115.66 / 57.24` / `30.11` / `0.9706` |
-| 构件数 / 制荡舱壁 / 门禁 | `105/105` / `Fr46` / `55/55 PASS` | `109/109` / `Fr40/56/72` / `verify_calc 6/6` + `0` 泄露 |
+## 5A. 三案例验证基准对照（v1.4.0）
+
+| 指标 | 宁东湖 282（A组·基准） | 宁东湖 282（B组·差异化） | 宁高翔 16（62.3 m） |
+|---|---|---|---|
+| 工况 / 重量分布 | 满载出港 / `default` | 满载到港 / `trapezoid_alt` | 满载出港 / `default` |
+| 排水量 `Δ` (t) / 静水 `Tf / Ta` (m) | `2,138.86` / `4.3950 / 4.6378` | `2,118.81` / `4.4556 / 4.5166` | `2,926.27` / `4.5088 / 4.8970` |
+| `M_s` (kN·m) / `N_s` (kN) | `-34,227.77 / -3,202.73` | `-34,318.44 / -3,194.12` | `-49,121.99 / -3,661.22` |
+| `W0` / `I0` / `Mw_CCS` | `1,804.97 / 2,421.82 / 10,887.74` | `1,804.97 / 2,421.82 / 10,887.74` | `2,692.92 / 4,296.26 / 16,223.92` |
+| 双底高 / 强框间距 / 围板高 (m) | `0.70 / 1.80 / 1.00` | `0.75 / 2.40 / 1.10` | `0.75 / 1.80 / 1.00` |
+| 护舷材 / `t_sheer` / `t_deck` (mm) | `否 / 11 / 12` | `是 / 16 / 12` | `否 / 13 / 14` |
+| 纵骨 `P35 / P34` & 外肋骨 `P40` | `L110×70×7 / L125×80×7 / L125×80×8` | `[16a / [18a / [14b` | `L110×70×7 / L110×70×8 / L140×90×8` |
+| `A` / `z_n` / `I` | `4,807.56 / 2.0163 / 18,523.97` | `5,108.10 / 2.0403 / 20,023.28` | `5,532.85 / 2.1158 / 24,153.02` |
+| `V_D` / `W_bottom` / `W_deck(V_D)` | `4.0965 / 9,187.33 / 4,521.93` | `4.1706 / 9,814.08 / 4,801.08` | `4.2748 / 11,415.59 / 5,650.06` |
+| 航行 `σ` 甲/底 / `τ` / `B01` | `99.77 / 49.11 / 27.22 / 0.9268` | `94.16 / 46.06 / 26.97 / 0.8527` | `115.66 / 57.24 / 30.11 / 0.9706` |
+| 构件数 / 制荡舱壁 / 门禁 | `105/105` / `Fr46` / `55/55 PASS` | `103/103` / `无须(Fr26/39/52/65/78)` / `verify_calc 6/6` + `0` 串词 | `109/109` / `Fr40/56/72` / `verify_calc 6/6` + `0` 泄露 |
 
 ### Plan 1 模板原地精改（有原院母图 DXF 时推荐）
 
@@ -178,6 +187,22 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
 4. **新 DWG 轮廓提取**：将新船总布置/型线 DWG 转为 DXF 后，提取闭合外轮廓写入新的 `cad_source_extract.json` 并经 `--cad-source` 传入；`cad_kernel.py` 自动按船长/型深选择标准图幅比例并裁剪全部内部构件贴死外板。
 5. **原院详图与图框回填**：如需替换局部详图，通过 `--cad-details` 指定新的 `cad_template_details_exact.json`；同步更新船名、图号、班级与指导教师即可整套出图出书。
 6. **有母图时走 Plan 1**：准备新船母图 `tpl_midship*.dxf` / `tpl_basic*.dxf`，复制 `examples/plan1_ndh282_config.json` 为新船配置（改 `window/transform/sheet/frame/replace/dim/cargo_upgrade/add_texts/audit/review_crops`），在 `examples/m4_crop_layout.json` 增加新布局；用 `run_plan1.py` + `r3_plan1_gate.py` 验证后经 `version_ctl.py` 登记。
+
+## 6B. 同班多组防撞车差异化配置指南（v1.4.0）
+
+当同一班级多组同学基于同一艘母型船（如 `宁东湖 282`）提交各自独立方案时，请复制 `examples/ndh282_variant_spec.json` 并按下列 **6 类合规杠杆** 分组配置（`schemas/ship_structure_spec.schema.json` 已全部收录并校验）：
+
+| # | 差异化维度 | 契约 JSON 字段 / CLI 参数 | 物理与规范效应（CCS 2026） |
+|---|---|---|---|
+| 1 | 装载工况与消耗品 | `project.load_case` 或 `--load-case`；`loading_departure_A.items` | 支持 `满载出港 / 满载到港 / 空载到港`；改变排水量、`Tf/Ta` 与纵倾；全局同步 DOCX/Excel/DXF 零串词 |
+| 2 | 空船纵向重量分布 | `design_switches.weight_dist_mode`：`default` / `trapezoid_alt` | 调整空船梯形基础密度比（`1.20` vs `1.05`）与货舱集中占比，合法改变静水/波浪 `M_s`、`N_s`、`Mw` |
+| 3 | 骨架布置与分舱 | `structural_geometry.db_height_design_mm`、`strong_frame_step_frames`（2–5）、`hatch_coaming_height_m`、`t_deck_design_mm`、顶层 `wing_tank_bays_fr` | 双底高/强框间距/围板高联动模数与构件；4 等分舷舱（每跨 `≤0.25L`）自动免设非水密制荡舱壁 |
+| 4 | 舷顶列板兼作护舷材 | `structural_geometry.sheerstrake_acts_as_fender`：`true` / `false` | 触发 §2.3.5.3 增厚 `Δt = 0.05·min(L,90) + 2.5` mm（55 m 船 `11→16 mm`），提高 `A/I/W_deck` |
+| 5 | 型材优选偏好 | `design_switches.profile_preference`：`default / angle_first / equal_angle_first / channel_first / folded_first` | 从 `profiles_db.py` 选型（新增船用折边板 `FL80×50×6`–`FL200×120×16`），改变纵骨/肋骨/扶强材型号 |
+| 6 | 货种密度与钢材牌号 | `design_switches.bulk_stowage_factor_v_m3_t`、`material.K_factor` / `ReH_MPa` | `ν≤0.45` 触发重散货真分支（`800 mm` 双底、`s≤2.1 m`、`1.15·t_bottom`、`5.2s√h+1`、内舷骨材独立加强）；`K` 缩放 `W0`、`√K` 长细比与 `137/157/80/91÷K` 许用应力 |
+
+- **v6 手术 CAD 动态数据绑定**：`scripts/cad_v6/{v6_midship.py, v6_basic.py, run_v6.py}` 在传入 `--spec` 后自动挂载 `structure_components_2026.json` 与 `design2_results.json`，动态刷新双底高、实肋板间距、围板高、护舷材板厚、型材规格、模数摘要、工况名与制荡舱壁标注（如 B 组基本结构图自动输出 `Fr26/39/52/65/78`、`无须制荡舱壁`、`@2400`、`满载到港`；中横输出 `750`、`16（兼护舷材）`、`[16a/[18a`、`T350×8/120×8`、`A=5108.10`）。
+- **重散货冒烟实测（`ν=0.42`）**：`105/105 PASS`、`verify_calc 6/6 PASS`、`G05=800 mm`、`G07 s≤2.1 m`、`P08 5.2s√h+1=7.88 mm`、`P30 t=12.0 mm`、`P41→L160×100×10 (same_as_outer=False)`、`P43→T375×8.0+160×8.0 (same_as_outer_strong=False)`。
 
 ## 7. 工程红线与禁止事项
 

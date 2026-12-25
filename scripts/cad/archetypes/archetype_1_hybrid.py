@@ -1310,9 +1310,12 @@ def build_basic_structure(
     _wt_txt = f" + {len(_wt_only)} 道双舷舱水密横舱壁及水密实肋板（Fr{'/'.join(str(x) for x in _wt_only)}）" if _wt_only else ""
     _sw_txt = f" + Fr{'/'.join(str(x) for x in _sw_frs)} 舷舱制荡舱壁" if _sw_frs else ""
     _shaft_y = int(round(float(geo.get("er_keel_offset_m", 2.45)) * 1000))
+    import re as _re
+    _raw_lc = _os.environ.get("SHIP_STUDIO_LOAD_CASE") or str(spec.get("project", {}).get("load_case") or "满载出港工况")
+    _lc_short = _re.sub(r"[（(][^）)]*[）)]", "", _raw_lc).strip() or "满载出港工况"
     b_notes = [
         "技术说明：1. 本图尺寸以 mm 计，标高自基线 BL 计，Fr0 位于 AP，肋距 500/600/500 mm。",
-        "2. 依据 CCS《钢质内河船舶建造规范》(2026) 内河 A 级航区满载出港工况设计。",
+        f"2. 依据 CCS《钢质内河船舶建造规范》(2026) 内河 A 级航区{_lc_short}设计。",
         f"3. 全船设 {len(_bh_frs)} 道全宽水密横舱壁（Fr{'/'.join(str(x) for x in _bh_frs)}）{_wt_txt}{_sw_txt}；双桨双舵（y=±{_shaft_y}）。",
         "4. 未注明通焊孔、流水孔及焊接工艺均按 CB*3184-83 执行。",
     ]

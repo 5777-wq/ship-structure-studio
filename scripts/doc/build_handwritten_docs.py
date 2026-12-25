@@ -151,7 +151,7 @@ def _small_pct(v, nd=5):
 # ---------------------------------------------------------------------------
 def build_hw_design1(D1, D2) -> Path:
     _dm = get_doc_meta()
-    _sn, _st = _dm["ship_name"], _dm["ship_tag"]
+    _sn, _st, _lt = _dm["ship_name"], _dm["ship_tag"], _dm["load_case_tag"]
     PD = D1["inputs_lock"]["principal_dims"]
     L_r = float(PD["L_rule_m"])
     half_L = L_r / 2.0
@@ -165,11 +165,11 @@ def build_hw_design1(D1, D2) -> Path:
     B20 = D1["bonjean_20st"]["stations"]
     _cargo_tot = sum(float(it["weight_t"]) for it in LOAD["items"] if "货" in it["name"])
 
-    doc = _hw_doc(f"{_sn} ·《船舶结构设计1》手写精简计算书（A级满载出港）")
+    doc = _hw_doc(f"{_sn} ·《船舶结构设计1》手写精简计算书（A级{_lt}）")
     _hw_title(doc, "《船舶结构设计 1》总纵弯曲外力计算书（手写精简版）",
-              f"船名：{_sn} ｜ 工况：内河 A 级航区满载出港 ｜ 规范：CCS 2026（术语：邦戎曲线）")
+              f"船名：{_sn} ｜ 工况：内河 A 级航区{_lt} ｜ 规范：CCS 2026（术语：邦戎曲线）")
 
-    _sec_h(doc, "一、主尺度与满载出港重量重心", space_before=2.0)
+    _sec_h(doc, f"一、主尺度与{_lt}重量重心", space_before=2.0)
     dims_2row = [
         ["总长 LOA", f"{_f(PD['LOA_m'],2)} m", "水线长 Lwl", f"{_f(PD.get('Lwl_m', L_r),2)} m", "垂线间长 LPP", f"{_f(PD['LPP_m'],2)} m"],
         ["型宽 B / 型深 D", f"{_f(PD['B_m'],2)} / {_f(PD['D_m'],2)} m", "吃水 d / 梁拱 f", f"{_f(PD['d_design_m'],2)} / {_f(PD['camber_f_m'],2)} m", "Cb / 附体 k", f"{_f(PD['Cb_actual'],3)} / {_f(PD['shell_appendage_factor_k'],6)}"],
@@ -180,7 +180,7 @@ def build_hw_design1(D1, D2) -> Path:
              for i, it in enumerate(LOAD["items"], 1)]
     wrows.append(["—", "合计 / 加权重心", num(LOAD["total_weight_t"], 3), num(LOAD["KG_total_m"], 3), num(LOAD["Xg_mid_total_m"], 3)])
     add_table(doc, ["序号", "重量项目", "重量 (t)", "KG (m)", "x_g (m，舯为 0)"], wrows,
-              [1.2, 6.2, 3.2, 3.0, 3.4], title=f"表 1  满载出港重量重心表（距 AP 为 {_f(LOAD.get('Xg_from_AP_m', LOAD['Xg_mid_total_m']+half_L), 3)} m）",
+              [1.2, 6.2, 3.2, 3.0, 3.4], title=f"表 1  {_lt}重量重心表（距 AP 为 {_f(LOAD.get('Xg_from_AP_m', LOAD['Xg_mid_total_m']+half_L), 3)} m）",
               font_size=7.6, cell_pad=16, aligns=["center", "left", "center", "center", "center"])
     _p(doc, f"坐标系：x 以舯为 0、向首为正；z 自基线向上为正。全船 20 等分 ΔL={dl:.2f} m，货物与 10% 水份共 {_cargo_tot:.1f} t 按线性分布布置。")
 
@@ -340,7 +340,7 @@ def _hw_comp_rows(CM, ids):
 
 def build_hw_structure(S, D2) -> Path:
     _dm = get_doc_meta()
-    _sn, _st = _dm["ship_name"], _dm["ship_tag"]
+    _sn, _st, _lt = _dm["ship_name"], _dm["ship_tag"], _dm["load_case_tag"]
     CM = {c["id"]: c for c in S["components"]}
     GEO = S["design_geometry"]
     PAR = D2["parameters"]
@@ -352,7 +352,7 @@ def build_hw_structure(S, D2) -> Path:
     _n_long_s = int(GEO.get("n_bottom_long_per_side", 4))
     doc = _hw_doc(f"{_sn} · CCS 2026《结构规范计算书》手写精简版")
     _hw_title(doc, "《船舶结构设计 2》船体结构规范计算书（手写精简版）",
-              f"船名：{_sn} ｜ 内河 A 级航区满载出港 ｜ CCS《钢质内河船舶建造规范》（2026）第 1/2/8 章")
+              f"船名：{_sn} ｜ 内河 A 级航区{_lt} ｜ CCS《钢质内河船舶建造规范》（2026）第 1/2/8 章")
 
     _sec_h(doc, "一、船体主尺度与规范基本参数", space_before=2.0)
     _p(doc, f"主尺度：L={_f(GEO['L'],2)} m（LPP={_f(GEO.get('LPP',GEO['L']),2)} m、LOA={_f(GEO.get('LOA',GEO['L']),2)} m），B={_f(GEO['B'],2)} m，D={_f(GEO['D'],2)} m，d={_f(GEO['d'],2)} m，"
@@ -375,7 +375,7 @@ def build_hw_structure(S, D2) -> Path:
 
     _sec_h(doc, "二、外板与甲板（P01–P12）")
     p09 = CM["P09_inner_bottom_plate"]
-    _p(doc, f"货舱内底板按 §8.3.5.1 判别散货水柱高（ν=0.65、φ=37°、Q_i={_f(GEO.get('cargo_total_t',1617),0)} t、b_i={_f(GEO['b_inner_m'],2)} m、l_i={_f(GEO['hold_len_m'],2)} m）：")
+    _p(doc, f"货舱内底板按 §8.3.5.1 判别散货水柱高（ν={GEO.get('nu_bulk',0.65):g}、φ={GEO.get('phi_deg',37):g}°、Q_i={_f(GEO.get('cargo_total_t',1617),0)} t、b_i={_f(GEO['b_inner_m'],2)} m、l_i={_f(GEO['hold_len_m'],2)} m）：")
     _eq(doc,
         m_r("h=") + m_frac(m_sub(m_r("b"), m_r("i")) + m_r("tan", False) + m_r("φ"), m_r("12ν"))
         + m_r("+") + m_frac(m_sub(m_r("Q"), m_r("i")), m_sub(m_r("b"), m_r("i")) + m_sub(m_r("l"), m_r("i")))
@@ -389,7 +389,7 @@ def build_hw_structure(S, D2) -> Path:
                        f"{_f(c.get('s_over_t'),1)}≤{_f(c.get('s_over_t_limit'),0)}" if c.get("s_over_t") is not None else "—", "满足"])
     add_table(doc, ["编号", "构件名称", "条款", "计算 (mm)", "圆整 (mm)", "实取 (mm)", "s/t≤限值", "判定"],
               p_rows, [1.1, 4.95, 2.2, 1.7, 1.7, 1.7, 2.4, 1.25],
-              title="表 1  外板与甲板板厚计算表（舷顶列板不兼作护舷材，另设护舷材）",
+              title=f"表 1  外板与甲板板厚计算表（{'舷顶列板兼作护舷材，§2.3.5.3' if GEO.get('sheerstrake_acts_as_fender') else '舷顶列板不兼作护舷材，另设护舷材'}）",
               font_size=7.0, cell_pad=15, aligns=["center", "left", "left"] + ["center"] * 5)
 
     _sec_h(doc, "三、双层底骨架（P30–P36）")
@@ -501,7 +501,7 @@ def _SW_PID_CHECK(fr):
 
 def build_hw_modulus(D1, D2) -> Path:
     _dm = get_doc_meta()
-    _sn, _st = _dm["ship_name"], _dm["ship_tag"]
+    _sn, _st, _lt = _dm["ship_name"], _dm["ship_tag"], _dm["load_case_tag"]
     GEO = D2["design_geometry"]
     PAR = D2["parameters"]
     SEC = D2["section"]
@@ -514,10 +514,12 @@ def build_hw_modulus(D1, D2) -> Path:
     sh_s = STRESS["shear_static"]
     sh_v = STRESS["shear_voyage"]
     _n_comps = int(D2["closure"].get("component_count") or 105)
+    _ss_lim, _sv_lim = float(st["limit_MPa"]), float(vy["limit_MPa"])
+    _ts_lim, _tv_lim = float(sh_s["limit_MPa"]), float(sh_v["limit_MPa"])
 
     doc = _hw_doc(f"{_sn} · CCS 2026《总纵强度计算书》手写精简版")
     _hw_title(doc, "《船舶结构设计 2》船体总纵强度计算书（手写精简版）",
-              f"船名：{_sn} ｜ 内河 A 级航区满载出港 ｜ CCS《钢质内河船舶建造规范》（2026）§2.2 / §8.2")
+              f"船名：{_sn} ｜ 内河 A 级航区{_lt} ｜ CCS《钢质内河船舶建造规范》（2026）§2.2 / §8.2")
 
     _sec_h(doc, "一、主尺度与总纵外力", space_before=2.0)
     frows = [
@@ -580,20 +582,20 @@ def build_hw_modulus(D1, D2) -> Path:
         + m_r("：  ", False)
         + m_sub(m_r("σ"), m_r("s")) + m_r("=")
         + m_frac(m_r(f"10×{_f(st['M_kNm'],2)}", False), m_r(f"{_f(st['W_deck_VD_used'],2)}", False))
-        + m_r(f"={_f(st['sigma_deck_VD_MPa'],2)} MPa≤137", False)
+        + m_r(f"={_f(st['sigma_deck_VD_MPa'],2)} MPa≤{_ss_lim:g}", False)
         + m_r("；  ", False)
-        + m_sub(m_r("σ"), m_r("1")) + m_r(f"={_f(vy['sigma_deck_VD_MPa'],2)} MPa≤157", False), "4")
+        + m_sub(m_r("σ"), m_r("1")) + m_r(f"={_f(vy['sigma_deck_VD_MPa'],2)} MPa≤{_sv_lim:g}", False), "4")
     _eq(doc,
         m_r("τ=") + m_frac(m_r("KβFS"), m_r("I∑t"))
         + m_r("：  ", False)
-        + m_sub(m_r("τ"), m_r("s")) + m_r(f"={_f(sh_s['tau_max_MPa'],2)} MPa≤80", False)
+        + m_sub(m_r("τ"), m_r("s")) + m_r(f"={_f(sh_s['tau_max_MPa'],2)} MPa≤{_ts_lim:g}", False)
         + m_r("；  ", False)
-        + m_sub(m_r("τ"), m_r("1")) + m_r(f"={_f(sh_v['tau_max_MPa'],2)} MPa≤91", False), "5")
+        + m_sub(m_r("τ"), m_r("1")) + m_r(f"={_f(sh_v['tau_max_MPa'],2)} MPa≤{_tv_lim:g}", False), "5")
     st_rows = [
-        ["静水工况", _f(st["M_kNm"], 2), _f(st["sigma_deck_VD_MPa"], 2), _f(st["sigma_bottom_MPa"], 2), "137",
-         _f(sh_s["F_kN"], 2), _f(sh_s["tau_max_MPa"], 2), "80", "满足"],
-        ["航行组合（K_F=1.0）", _f(vy["M_kNm"], 2), _f(vy["sigma_deck_VD_MPa"], 2), _f(vy["sigma_bottom_MPa"], 2), "157",
-         _f(sh_v["F_kN"], 2), _f(sh_v["tau_max_MPa"], 2), "91", "满足"],
+        ["静水工况", _f(st["M_kNm"], 2), _f(st["sigma_deck_VD_MPa"], 2), _f(st["sigma_bottom_MPa"], 2), f"{_ss_lim:g}",
+         _f(sh_s["F_kN"], 2), _f(sh_s["tau_max_MPa"], 2), f"{_ts_lim:g}", "满足"],
+        ["航行组合（K_F=1.0）", _f(vy["M_kNm"], 2), _f(vy["sigma_deck_VD_MPa"], 2), _f(vy["sigma_bottom_MPa"], 2), f"{_sv_lim:g}",
+         _f(sh_v["F_kN"], 2), _f(sh_v["tau_max_MPa"], 2), f"{_tv_lim:g}", "满足"],
     ]
     add_table(doc, ["工况", "M (kN·m)", "σ甲板", "σ船底", "[σ]", "F (kN)", "τ_max", "[τ]", "判定"],
               st_rows, [3.1, 2.2, 1.65, 1.65, 1.25, 2.2, 1.65, 1.25, 2.05],
@@ -623,7 +625,7 @@ def build_hw_modulus(D1, D2) -> Path:
               title="表 3  全船 9 项屈曲校核汇总表（B01 按后屈曲，B08/B09 按剪切屈曲，单位 MPa）",
               font_size=6.9, cell_pad=14, aligns=["center", "left"] + ["center"] * 6)
     _p(doc, f"综合结论：船底/甲板剖面模数与惯性矩均满足 CCS 2026 §2.2.2 要求；静水/航行正应力与剪应力利用率均 ≤{max(CLOS['margins']['sigma_voyage_util'], CLOS['margins']['tau_voyage_util'], CLOS['margins']['sigma_static_util'], CLOS['margins']['tau_static_util']):.2f}；"
-            f"B01–B09 屈曲校核及全船构件计算全部满足规范要求，{_sn} 满载出港总纵强度合格，结构设计可行。")
+            f"B01–B09 屈曲校核及全船构件计算全部满足规范要求，{_sn} {_lt}总纵强度合格，结构设计可行。")
 
     finalize(doc, f"《总纵强度计算书》手写精简版 - {_st}", "手写抄写精简版")
     out_docx = HW_DIR / f"《总纵强度计算书》手写精简版-{_st}.docx"
@@ -669,11 +671,11 @@ def main():
     if not _CLI.no_word:
         pages_map = export_pdfs(paths)
     _dm = get_doc_meta()
-    _sn, _st, _cn = _dm["ship_name"], _dm["ship_tag"], _dm["class_name"]
+    _sn, _st, _cn, _lt = _dm["ship_name"], _dm["ship_tag"], _dm["class_name"], _dm["load_case_tag"]
     guide = (
         "《船舶结构设计课程设计》手写抄写精简版使用指南\r\n"
         "================================================\r\n"
-        f"船名：{_sn}（{_cn}，A 级航区满载出港，CCS 2026）\r\n"
+        f"船名：{_sn}（{_cn}，A 级航区{_lt}，CCS 2026）\r\n"
         f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}\r\n"
         "\r\n"
         "【文件与页数】\r\n"

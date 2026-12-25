@@ -1,4 +1,4 @@
-name: Offline Dual-Ship CI
+name: Offline Multi-Ship & Variant CI
 
 on:
   push:
@@ -131,6 +131,77 @@ jobs:
 
           assert not leaks, f"cross-ship leakage detected: {leaks}"
           print("NGX16 CI PASS:", vc["metrics"]["W0"], vc["metrics"]["I0"], vc["metrics"]["component_count"], "leaks=0")
+          PY
+
+      - name: Offline repro & differentiation gate — NDH282 Group B (满载到港差异化)
+        run: |
+          python scripts/run_pipeline.py \
+            --spec examples/ndh282_variant_spec.json \
+            --offsets examples/ndh282_offsets_and_bonjean_ref.json \
+            --out-dir /tmp/ci_ndh282_var \
+            --stages calc1,calc2,cad,doc,verify_calc \
+            --cad-mode code \
+            --no-autocad \
+            --no-word
+          python - << 'PY'
+          import json, pathlib
+          import ezdxf, openpyxl
+          from docx import Document
+
+          base = pathlib.Path("/tmp/ci_ndh282")
+          var = pathlib.Path("/tmp/ci_ndh282_var")
+          vc = json.loads((var / "verify_calc.json").read_text(encoding="utf-8"))
+          assert vc["passed"] is True, vc
+          assert vc["metrics"]["component_count"] == 103, vc["metrics"]
+          assert vc["metrics"]["pass_count"] == 103, vc["metrics"]
+
+          d1_b = json.loads((base / "design1_results.json").read_text(encoding="utf-8"))
+          d1_v = json.loads((var / "design1_results.json").read_text(encoding="utf-8"))
+          d2_b = json.loads((base / "design2_results.json").read_text(encoding="utf-8"))
+          d2_v = json.loads((var / "design2_results.json").read_text(encoding="utf-8"))
+          s2_v = json.loads((var / "structure_components_2026.json").read_text(encoding="utf-8"))
+          geo_v = s2_v["design_geometry"]
+          cm_v = {c["id"]: c for c in s2_v["components"]}
+
+          assert d1_v["meta"]["weight_dist_mode"] == "trapezoid_alt"
+          assert d1_v["summary"]["states"]["static"]["M_min"]["value"] != d1_b["summary"]["states"]["static"]["M_min"]["value"]
+          assert abs(geo_v["t_sheer_mm"] - 16.0) < 1e-9, geo_v["t_sheer_mm"]
+          assert abs(geo_v["s_floor_m"] - 2.4) < 1e-9, geo_v["s_floor_m"]
+          assert geo_v["swash_frames"] == [], geo_v["swash_frames"]
+          assert cm_v["P40_outer_ordinary_frame"]["actual"]["profile_name"].startswith("["), cm_v["P40_outer_ordinary_frame"]["actual"]["profile_name"]
+          assert d2_v["section"]["W_bottom_cm2m"] != d2_b["section"]["W_bottom_cm2m"]
+          assert d2_v["section"]["W_deck_VD_cm2m"] != d2_b["section"]["W_deck_VD_cm2m"]
+
+          leaks = []
+          for p in sorted(var.rglob("*")):
+              if not p.is_file():
+                  continue
+              suf = p.suffix.lower()
+              txt = ""
+              if suf in (".json", ".txt"):
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+              elif suf == ".docx":
+                  d = Document(str(p))
+                  parts = [x.text for x in d.paragraphs]
+                  for t in d.tables:
+                      for r in t.rows:
+                          for c in r.cells:
+                              parts.append(c.text)
+                  for s in d.sections:
+                      for hf in (s.header, s.footer, s.first_page_header, s.first_page_footer):
+                          if hf:
+                              parts.extend(x.text for x in hf.paragraphs)
+                  txt = "\n".join(parts)
+              elif suf == ".xlsx":
+                  wb = openpyxl.load_workbook(str(p), data_only=False)
+                  txt = "\n".join(str(v) for ws in wb.worksheets for row in ws.iter_rows(values_only=True) for v in row if v is not None)
+              elif suf == ".dxf":
+                  d = ezdxf.readfile(str(p))
+                  txt = "\n".join(e.dxf.text if e.dxftype() == "TEXT" else e.text for e in d.modelspace() if e.dxftype() in ("TEXT", "MTEXT"))
+              if "满载出港" in txt:
+                  leaks.append((str(p.relative_to(var)), txt.count("满载出港")))
+          assert not leaks, f"load-case leakage detected: {leaks}"
+          print("NDH282 VARIANT CI PASS:", d2_v["section"]["W_bottom_cm2m"], d2_v["section"]["W_deck_VD_cm2m"], "comps=103/103 leaks=0")
           PY
 
       - name: Repository cleanliness scan

@@ -247,6 +247,18 @@
           "type": "number",
           "minimum": 0
         },
+        "t_deck_design_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "strong_frame_step_frames": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 5
+        },
+        "sheerstrake_acts_as_fender": {
+          "type": "boolean"
+        },
         "wing_stringer_height_ga_mm": {
           "type": "number"
         },
@@ -340,6 +352,23 @@
         },
         "include_2009_vs_2026_rule_comparison": {
           "type": "boolean"
+        },
+        "profile_preference": {
+          "type": "string",
+          "enum": [
+            "default",
+            "angle_first",
+            "equal_angle_first",
+            "channel_first",
+            "folded_first"
+          ]
+        },
+        "weight_dist_mode": {
+          "type": "string",
+          "enum": [
+            "default",
+            "trapezoid_alt"
+          ]
         }
       },
       "additionalProperties": true

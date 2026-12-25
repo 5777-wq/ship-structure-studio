@@ -79,6 +79,62 @@ def _raw_text(e) -> str:
     return ""
 
 
+def _p_str(c: dict, slash: bool = True) -> str:
+    if not c:
+        return ""
+    raw = ""
+    act = c.get("actual")
+    if isinstance(act, dict):
+        pr = act.get("profile")
+        if isinstance(pr, dict):
+            raw = str(pr.get("name", ""))
+        elif act.get("profile_name"):
+            raw = str(act["profile_name"])
+    if not raw:
+        ex = c.get("extra") or {}
+        if isinstance(ex, dict) and isinstance(ex.get("profile"), dict):
+            raw = str(ex["profile"].get("name", ""))
+        elif isinstance(ex, dict) and isinstance(ex.get("profile"), str):
+            raw = ex["profile"]
+    if not raw and c.get("id") == "P22_coaming_top_flange":
+        inp = c.get("inputs") or {}
+        raw = f"FB{inp.get('flange_b_mm', 120):g}×{inp.get('flange_t_mm', 12):g}"
+    if not raw and c.get("id") == "P24_coaming_vertical_girder":
+        ad = c.get("actual_dims") or {}
+        raw = f"T{ad.get('web_width_mm',120):g}×{ad.get('web_thick_mm',10):g}+{ad.get('face_b_mm',100):g}×{ad.get('face_t_mm',10):g}"
+    if not raw and c.get("id") == "ER03_center_keelson":
+        raw = str((c.get("inputs") or {}).get("face", "FB150×10"))
+    if not raw and c.get("id") == "EN01_stem_tube":
+        inp = c.get("inputs") or {}
+        raw = f"Φ{inp.get('outer_mm',114):g}×{inp.get('thick_mm',8.5):g}"
+    if not raw and c.get("id") == "EN03_forepeak_strong_frame":
+        ex = c.get("extra") or {}
+        raw = f"T{ex.get('web_h_mm',325):g}×{ex.get('web_t_mm',10):g}+{str(ex.get('face','FB100×10')).replace('FB','')}"
+    s = raw.replace("x", "×").replace("X", "×").replace(".0×", "×").replace(".0+", "+")
+    if s.endswith(".0"):
+        s = s[:-2]
+    if slash and s.startswith("T"):
+        s = s.replace("+", "/")
+    return s
+
+
+def _bh_find(cm: dict, role: str, part: str) -> dict:
+    suf = f"_{role}_{part}"
+    for k, v in cm.items():
+        if k.startswith("BH_") and k.endswith(suf):
+            return v
+    return {}
+
+
+def _load_data_bundle(spec_path: Optional[Path], struct_path: Optional[Path], d2_path: Optional[Path]) -> Optional[dict]:
+    if not (struct_path and Path(struct_path).exists() and d2_path and Path(d2_path).exists()):
+        return None
+    struct = json.loads(Path(struct_path).read_text(encoding="utf-8"))
+    d2 = json.loads(Path(d2_path).read_text(encoding="utf-8"))
+    spec = json.loads(Path(spec_path).read_text(encoding="utf-8")) if (spec_path and Path(spec_path).exists()) else {}
+    return {"spec": spec, "struct": struct, "d2": d2, "cm": {c["id"]: c for c in struct["components"]}}
+
+
 def _delete_handles(doc, msp, handles):
     n = 0
     for h in handles:
@@ -132,13 +188,59 @@ def _find_titleblock_placeholders(msp):
     return found
 
 
-def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -> dict:
+def build_basic(
+    src_dxf: Path,
+    dst_dxf: Path,
+    log_path: Optional[Path] = None,
+    spec_path: Optional[Path] = None,
+    struct_path: Optional[Path] = None,
+    d2_path: Optional[Path] = None,
+) -> dict:
+    import os as _os
+    import re as _re
     src_dxf = Path(src_dxf)
     dst_dxf = Path(dst_dxf)
     dst_dxf.parent.mkdir(parents=True, exist_ok=True)
     doc = ezdxf.readfile(str(src_dxf))
     msp = doc.modelspace()
     log: dict = {}
+    bundle = _load_data_bundle(spec_path, struct_path, d2_path)
+    cm = bundle["cm"] if bundle else {}
+    geo = bundle["struct"]["design_geometry"] if bundle else {}
+    spec = bundle["spec"] if bundle else {}
+    h_db_mm = int(round(float(geo.get("h_db_m", 0.70)) * 1000))
+    z_str_mm = int(round(float(geo.get("wing_stringer_z_m", 3.10)) * 1000))
+    D_mm = int(round(float(geo.get("D", 5.13)) * 1000))
+    coam_mm = int(round(float(geo.get("coaming_height_m", 1.00)) * 1000))
+    cam_mm = int(round(float(geo.get("camber", 0.20)) * 1000))
+    hb_mm = int(round(float(geo.get("hatch_b_m", 7.4)) * 1000))
+    hl_mm = int(round(float(geo.get("hatch_len_m", 29.5)) * 1000))
+    hr_mm = int(round(float(geo.get("hatch_corner_r_m", 0.9)) * 1000))
+    s_fl_mm = int(round(float(geo.get("s_floor_m", 1.80)) * 1000))
+    t_fl = int(round(float(geo.get("t_floor_mm", 10))))
+    t_wt_fl = int(round(float(geo.get("t_wt_floor_mm", 11))))
+    t_keel = int(round(float(geo.get("t_keel_mm", 11))))
+    t_bot = int(round(float(geo.get("t_bottom_mm", 10))))
+    t_edge = int(round(float(geo.get("t_deck_edge_mm", 13))))
+    w_edge_mm = int(round(float(geo.get("deck_edge_width_m", 1.00)) * 1000))
+    t_corner = int(round(float(geo.get("t_corner_mm", 18))))
+    t_coam = int(round(float(geo.get("t_coaming_mm", 12))))
+    t_sheer = int(round(float(geo.get("t_sheer_mm", 11))))
+    y_in_m = float(geo.get("y_inner_m", 3.70))
+    er_keel_mm = int(round(float(geo.get("er_keel_offset_m", 2.45)) * 1000))
+    n_long_s = int(geo.get("n_bottom_long_per_side", 4))
+    s_bl_mm = int(round(float(geo.get("s_bottom_long_m", 0.6167)) * 1000))
+    s_fr_mm = int(round(float(geo.get("s_frame_m", 0.60)) * 1000))
+    s_er_mm = int(round(float(geo.get("s_frame_er_m", 0.50)) * 1000))
+    sw_frs = geo.get("swash_frames") if bundle else [46]
+    if sw_frs is None:
+        sw_frs = [geo["swash_frame"]] if geo.get("swash_frame") is not None else []
+    wt_frs = geo.get("wing_bulk_frames") or [26, 38, 54, 66, 78]
+    wt_txt = "Fr" + "/".join(str(x) for x in wt_frs)
+    sheer_is_fender = bool(geo.get("sheerstrake_acts_as_fender", False))
+    _raw_lc = _os.environ.get("SHIP_STUDIO_LOAD_CASE") or str((spec.get("project") or {}).get("load_case") or "满载出港工况")
+    lc_short = _re.sub(r"[（(][^）)]*[）)]", "", _raw_lc).strip() or "满载出港工况"
+    corner_lbl = f"角隅加厚板 t={t_corner}（4 块）"
 
     # ------------------------------------------------------------------
     # 1. Exact 29500x7400 hatchway centered at (35399.9, 25530.7) + R900/R1350 + 1 diag
@@ -204,7 +306,7 @@ def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -
 
     V.mt(msp, 22400.0, 28380.0, "R900", h=230.0, layer="标注", align="left")
     _small_leader(msp, [(20913.5, 28967.1), (21750.0, 28380.0), (22350.0, 28380.0)])
-    V.mt(msp, 22300.0, 26500.0, "角隅加厚板 t=18（4 块）", h=220.0, layer="标注", align="left")
+    V.mt(msp, 22300.0, 26500.0, corner_lbl, h=220.0, layer="标注", align="left")
     _small_leader(msp, [(20595.3, 29285.3), (21450.0, 26500.0), (22250.0, 26500.0)])
     V.mt(msp, 48020.0, 22850.0, "R900", h=230.0, layer="标注", align="right")
     _small_leader(msp, [(49886.3, 22094.3), (48950.0, 22850.0), (48100.0, 22850.0)])
@@ -230,60 +332,108 @@ def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -
         es.dxf.ltscale = 50.0
 
     # ------------------------------------------------------------------
-    # 4. Fr46 non-watertight wash bulkhead: WING TANKS ONLY (0 penetration!)
+    # 4. Non-watertight wash bulkhead(s): WING TANKS ONLY (0 penetration!)
     # ------------------------------------------------------------------
-    X46 = 31799.9
-    fr46_note = "Fr46 舷舱非水密制荡舱壁 t=5（开孔率 7.07%）"
+    if sw_frs:
+        X46 = 31799.9
+        fr_sw_str = "Fr" + "/".join(str(x) for x in sw_frs)
+        fr46_note = f"{fr_sw_str} 舷舱非水密制荡舱壁 t=5（开孔率 7.07%）"
 
-    def hidden(x1, y1, x2, y2):
-        e = V.line(msp, x1, y1, x2, y2, layer="细双点")
-        e.dxf.ltscale = 30.0
-        return e
+        def hidden(x1, y1, x2, y2):
+            e = V.line(msp, x1, y1, x2, y2, layer="细双点")
+            e.dxf.ltscale = 30.0
+            return e
 
-    hidden(X46, 34336.0, X46, 38866.0)
-    V.mt(msp, 32500.0, 36000.0, fr46_note, h=220.0, layer="标注", align="left")
-    _small_leader(msp, [(X46, 36600.0), (32150.0, 36000.0), (32450.0, 36000.0)])
-    hidden(X46, 20130.7, X46, 21380.7)
-    hidden(X46, 29680.7, X46, 30930.7)
-    V.mt(msp, 32300.0, 31480.0, fr46_note, h=200.0, layer="标注", align="left")
-    _small_leader(msp, [(X46, 30930.7), (32050.0, 31480.0), (32260.0, 31480.0)])
-    hidden(X46, 7545.2, X46, 8795.2)
-    hidden(X46, 17095.2, X46, 18345.2)
-    V.mt(msp, 32300.0, 18820.0, fr46_note, h=200.0, layer="标注", align="left")
-    _small_leader(msp, [(X46, 18345.2), (32050.0, 18820.0), (32260.0, 18820.0)])
+        hidden(X46, 34336.0, X46, 38866.0)
+        V.mt(msp, 32500.0, 36000.0, fr46_note, h=220.0, layer="标注", align="left")
+        _small_leader(msp, [(X46, 36600.0), (32150.0, 36000.0), (32450.0, 36000.0)])
+        hidden(X46, 20130.7, X46, 21380.7)
+        hidden(X46, 29680.7, X46, 30930.7)
+        V.mt(msp, 32300.0, 31480.0, fr46_note, h=200.0, layer="标注", align="left")
+        _small_leader(msp, [(X46, 30930.7), (32050.0, 31480.0), (32260.0, 31480.0)])
+        hidden(X46, 7545.2, X46, 8795.2)
+        hidden(X46, 17095.2, X46, 18345.2)
+        V.mt(msp, 32300.0, 18820.0, fr46_note, h=200.0, layer="标注", align="left")
+        _small_leader(msp, [(X46, 18345.2), (32050.0, 18820.0), (32260.0, 18820.0)])
 
     # ------------------------------------------------------------------
     # 5. Bow/aft single-skin spec rows + CCS 2026 notes (semantic lookup)
     # ------------------------------------------------------------------
     log["foreaft_deleted"] = _delete_handles(doc, msp, FOREAFT_DELETE)
+    fp_ord_s = _p_str(cm.get("EN02_forepeak_frame", {})) or "L125×125×10"
+    fp_str_s = _p_str(cm.get("EN03_forepeak_strong_frame", {})) or "T325×10/100×10"
+    er_fl_s = _p_str(cm.get("ER02_floor", {})) or f"T{h_db_mm}×10/100×10"
     e = doc.entitydb.get("6785B")
     if e is not None:
         V.set_text(e, "普通肋骨")
     e = doc.entitydb.get("6785D")
     if e is not None:
-        V.set_mtext(e, "L125×125×10")
+        V.set_mtext(e, fp_ord_s)
         e.dxf.insert = (55520.0, e.dxf.insert[1], 0.0)
     e = doc.entitydb.get("677B4")
     if e is not None:
         V.set_text(e, "首强肋骨/舷侧纵桁")
     e = doc.entitydb.get("679AE")
     if e is not None:
-        V.set_mtext(e, "T{\\H0.7x;\\S325×10/100×10;}")
+        V.set_mtext(e, f"T{{\\H0.7x;\\S{fp_str_s[1:]};}}" if fp_str_s.startswith("T") else fp_str_s)
         e.dxf.insert = (60520.0, e.dxf.insert[1], 0.0)
 
+    if bundle:
+        e_note2 = _find_note_entity(msp, "2. 全船板厚", 0.0, 25000.0)
+        V.set_text(e_note2, f"2. 全船板厚、型材与构件规格按 CCS《钢质内河船舶建造规范》（2026）第 1 篇第 1/2/8 章计算选取，适用于 A 级航区{lc_short}。")
+        e_note3 = _find_note_entity(msp, "3. 货舱区双层底", 0.0, 25000.0)
+        V.set_text(e_note3, f"3. 货舱区双层底为纵骨架式（实肋板 @{s_fl_mm}、船底/内底纵骨 @{s_bl_mm}、每舷 {n_long_s} 根）；舷侧与甲板开口外为横骨架式（普通肋骨 @{s_fr_mm}、强肋骨/强横梁 @{s_fl_mm}）。")
     e_note4 = _find_note_entity(msp, "4. 双层底高", 0.0, 25000.0)
     V.set_text(
         e_note4,
-        "4. 双层底高 700 mm；舷侧纵桁/内舷水平桁 BL+3100 mm；主甲板 BL+5130 mm；"
-        "舱口围板高 1000 mm；梁拱 f=200 mm；货舱口 7400×29500 R900（角隅加厚板 t=18）。",
+        f"4. 双层底高 {h_db_mm} mm；舷侧纵桁/内舷水平桁 BL+{z_str_mm} mm；主甲板 BL+{D_mm} mm；"
+        f"舱口围板高 {coam_mm} mm；梁拱 f={cam_mm} mm；货舱口 {hb_mm}×{hl_mm} R{hr_mm}（角隅加厚板 t={t_corner}）。",
     )
+    rh_s = _p_str(cm.get("EN04_rudder_horn", {})) or "T275×10/80×8"
+    t_ex = int(round(float((cm.get("EN05_shaft_exit_plate") or {}).get("actual_mm", 12))))
+    t_st = int(round(float((cm.get("EN06_shaft_strut_penetration") or {}).get("actual_mm", 15))))
+    fender_txt = (f"5. 舷顶列板兼作护舷材（§2.3.5.3，t={t_sheer}）" if sheer_is_fender else "5. 舷顶列板不兼作护舷材，另设护舷材")
     V.txt(
         msp, 7360.0, 43920.0,
-        "5. 舷顶列板不兼作护舷材，另设护舷材；舵托骨材 T275×10/80×8；尾轴出口船底板局部加厚 t=12；尾轴架穿过处外板 t=15。",
+        f"{fender_txt}；舵托骨材 {rh_s}；尾轴出口船底板局部加厚 t={t_ex}；尾轴架穿过处外板 t={t_st}。",
         152.0, layer="文字", align="left", wf=0.72,
     )
+    if bundle:
+        coam_fl = _p_str(cm.get("P22_coaming_top_flange", {})) or "FB120×12"
+        coam_hs = _p_str(cm.get("P23_coaming_horiz_stiffener", {})) or "FB120×5"
+        coam_vg = _p_str(cm.get("P24_coaming_vertical_girder", {})) or "T120×10/100×10"
+        eb_s = _p_str(cm.get("P25_hatch_end_beam", {})) or "T400×8/140×8"
+        sb_s = _p_str(cm.get("P26_deck_strong_beam_outside", {})) or "T225×8/140×8"
+        db_s = _p_str(cm.get("P27_deck_beam_outside", {})) or "L125×80×8"
+        ap_st = _p_str(_bh_find(cm, "aft_peak", "stiffener")) or "L110×70×6"
+        cg_st = _p_str(_bh_find(cm, "cargo_aft", "stiffener")) or "L90×56×6"
+        co_st = _p_str(_bh_find(cm, "collision", "stiffener")) or "L110×70×8"
+        ap_vg = _p_str(_bh_find(cm, "aft_peak", "vertical_girder")) or "T375×8/120×8"
+        cg_vg = _p_str(_bh_find(cm, "cargo_aft", "vertical_girder")) or "T225×8/120×8"
+        co_vg = _p_str(_bh_find(cm, "collision", "vertical_girder")) or "T350×8/120×12"
+        wt_st = _p_str(cm.get("BH_wing_stiffener", {})) or "L110×70×6"
+        hs_s = _p_str(cm.get("P46_horizontal_strut", {})) or "Φ108×4"
+        ds_s = _p_str(cm.get("P47_diagonal_strut", {})) or "Φ60×4"
+        stem_s = _p_str(cm.get("EN01_stem_tube", {})) or "Φ114×8.5"
+        ck_s = _p_str(cm.get("ER03_center_keelson", {})) or "FB150×10"
+        pl_s = _p_str(cm.get("ER05_pillar", {})) or "Φ168×7"
+        bl_s = _p_str(cm.get("P35_bottom_longitudinal", {})) or "L110×70×7"
+        ibl_s = _p_str(cm.get("P34_inner_bottom_longitudinal", {})) or "L125×80×7"
+        wf_h = int(round(float((cm.get("P36_wing_tank_floor") or {}).get("actual", 350))))
+        wf_ex = (cm.get("P36_wing_tank_floor") or {}).get("extra") or {}
+        wf_s = f"{wf_h}×{int(round(float(wf_ex.get('web_t_mm', 12))))}+{str(wf_ex.get('face', 'FB100×12')).replace('x', '×')}"
+        sw_clause = (f"Fr{'/'.join(str(x) for x in sw_frs)} 舷舱非水密制荡舱壁 t=5（开孔率 7.07%）"
+                     if sw_frs else f"舷舱横壁最大间距 ≤ {0.25*float(geo.get('hold_len_m',31.2)):.1f} m（无须制荡舱壁）")
+        right_updates = [
+            ("舱口围板", f"舱口围板 {coam_mm}×{t_coam}（顶面板 {coam_fl}，水平扶强材 {coam_hs}@500，垂直桁 {coam_vg}@{s_fl_mm}）；舱口端横梁 {eb_s}；甲板强横梁 {sb_s}；普通甲板横梁 {db_s}。"),
+            ("舱壁扶强材", f"舱壁扶强材 {ap_st}（货舱 {cg_st}、防撞 {co_st}）；垂/水平桁 {ap_vg}（货舱 {cg_vg}、防撞 {co_vg}）；舷舱横壁扶强材 {wt_st}；水平撑 {hs_s}；斜撑 {ds_s}；首柱钢管 {stem_s}；{sw_clause}。"),
+            ("首部肋骨", f"首部普通肋骨 {fp_ord_s}；首强肋骨/舷侧纵桁 {fp_str_s}；甲板边板 {w_edge_mm}×{t_edge}、角隅板 {t_corner}；机舱实肋板 {er_fl_s}@{s_er_mm}；中内龙骨 {ck_s}；旁内龙骨 y=±{er_keel_mm}；主机基座 h=800；机舱支柱 {pl_s}。"),
+            ("货舱双层底：", f"货舱双层底：实肋板 {h_db_mm}×{t_fl} @{s_fl_mm}（水密 {t_wt_fl}，{wt_txt}）；中桁材 {h_db_mm}×{t_keel}；旁桁材 {h_db_mm}×{t_bot}（y=±{float(geo.get('b_inner_m',7.40))/4.0:.2f} m）；船底纵骨 {bl_s}；内底纵骨 {ibl_s}（每舷 {n_long_s} 根 @{s_bl_mm}）；舷舱实肋板 {wf_s}；两层甲板室不参与总纵弯曲。"),
+        ]
+    else:
+        right_updates = RIGHT_NOTE_UPDATES
     right_updated = 0
-    for pref, new_txt in RIGHT_NOTE_UPDATES:
+    for pref, new_txt in right_updates:
         en = _find_note_entity(msp, pref, 35000.0, 100000.0)
         V.set_text(en, new_txt)
         right_updated += 1
@@ -295,10 +445,10 @@ def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -
     for h in ("6784B", "67835"):
         e = doc.entitydb.get(h)
         if e is not None:
-            V.set_mtext(e, "T{\\H0.7x;\\S700×10/100×10;}")
+            V.set_mtext(e, f"T{{\\H0.7x;\\S{er_fl_s[1:]};}}" if er_fl_s.startswith("T") else er_fl_s)
             x, y = float(e.dxf.insert[0]), float(e.dxf.insert[1])
             e.dxf.insert = (x, y, 0.0)
-            V.txt(msp, x + 1220.0, y - 220.0, "@500", 240.0, layer="文字层", align="left", wf=0.72)
+            V.txt(msp, x + 1220.0, y - 220.0, f"@{s_er_mm}", 240.0, layer="文字层", align="left", wf=0.72)
 
     # ------------------------------------------------------------------
     # 7. Minor text overlap nudges + term sync + titleblock blank
@@ -320,7 +470,7 @@ def build_basic(src_dxf: Path, dst_dxf: Path, log_path: Optional[Path] = None) -
             V.set_text(e, "舷顶列板")
     e_18 = doc.entitydb.get("67836")
     if e_18 is not None:
-        V.set_mtext(e_18, "700×10 @1800")
+        V.set_mtext(e_18, f"{h_db_mm}×{t_fl} @{s_fl_mm}")
     e_t12 = doc.entitydb.get("6702F")
     if e_t12 is not None:
         e_t12.dxf.insert = (57440.0, 26050.0, 0.0)
@@ -366,8 +516,17 @@ def main(argv=None) -> int:
     ap.add_argument("--src", required=True, help="Plan 1 (v4) basic structure DXF input")
     ap.add_argument("--dst", required=True, help="v6 basic structure DXF output")
     ap.add_argument("--log", default="", help="Optional JSON log path")
+    ap.add_argument("--spec", default="", help="Optional ship spec JSON for dynamic data-binding")
+    ap.add_argument("--struct", default="", help="Optional structure_components_2026.json path")
+    ap.add_argument("--d2", default="", help="Optional design2_results.json path")
     args = ap.parse_args(argv)
-    build_basic(Path(args.src), Path(args.dst), Path(args.log) if args.log else None)
+    build_basic(
+        Path(args.src), Path(args.dst),
+        Path(args.log) if args.log else None,
+        spec_path=Path(args.spec) if args.spec else None,
+        struct_path=Path(args.struct) if args.struct else None,
+        d2_path=Path(args.d2) if args.d2 else None,
+    )
     return 0
 
 

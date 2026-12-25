@@ -7,6 +7,7 @@
 from __future__ import annotations
 import json
 import math
+import os
 import time
 from pathlib import Path
 
@@ -83,6 +84,9 @@ HYDRO_REF = WGHT.get("hydro_ref_design") or WGHT.get("hydro_ref_T451") or {}
 TF_INIT = float(HYDRO_REF.get("Tf_m", D_DESIGN - 0.1))
 TA_INIT = float(HYDRO_REF.get("Ta_m", D_DESIGN + 0.1))
 SHIP_NAME = spec.get("project", {}).get("ship_name", "NDH282")
+NAV_ZONE = spec["project"]["navigation_zone"]
+LOAD_CASE = os.environ.get("SHIP_STUDIO_LOAD_CASE") or spec["project"]["load_case"]
+LOAD_CASE_SHORT = LOAD_CASE[:-2] if LOAD_CASE.endswith("工况") else LOAD_CASE
 
 STATIONS_DECK = np.array([float(offsets["main_deck_z_m"][str(i)]) for i in range(11)])
 STATIONS_LOW = np.array([float(offsets["lowest_point_z_m"][str(i)]) for i in range(11)])
@@ -446,9 +450,19 @@ else:
     CS_A = -0.26 * L
     CS_B = 0.307 * L
 
-# 4.1 空船：船体梯形基础(55%) + 货舱区结构(25%) + 尾机舱/上建集中项 + 首部结构项
+# 4.1 空船：船体梯形基础 + 货舱区结构 + 尾机舱/上建集中项 + 首部结构项
+WEIGHT_DIST_MODE = str(spec.get("design_switches", {}).get("weight_dist_mode", "default")).strip().lower()
 HB_A, HB_B = X_AFT, X_FWD
-HB_RATIO = 1.20  # 艉/艏密度比
+if WEIGHT_DIST_MODE == "trapezoid_alt":
+    HB_RATIO = 1.05  # 更平缓的艉/艏密度比（同船对比方案）
+    FRAC_HB = 0.60
+    FRAC_CS = 0.20
+    _FB_HB, _FB_CS = 0.50, 0.18
+else:
+    HB_RATIO = 1.20  # 艉/艏密度比（默认基准方案）
+    FRAC_HB = 0.55
+    FRAC_CS = 0.25
+    _FB_HB, _FB_CS = 0.45, 0.20
 HB_LEN = HB_B - HB_A
 HB_XG = HB_A + HB_LEN * ((HB_RATIO * 0.5 + (1.0 - HB_RATIO) / 3.0) / ((HB_RATIO + 1.0) / 2.0))
 CS_XG = 0.5 * (CS_A + CS_B)
@@ -458,14 +472,12 @@ AFT_XG = 0.5 * (AFT_A + AFT_B)
 FORE_A = CS_B
 FORE_B = X_FWD
 FORE_XG = 0.5 * (FORE_A + FORE_B)
-FRAC_HB = 0.55
-FRAC_CS = 0.25
 REM = 1.0 - FRAC_HB - FRAC_CS
 S_BASE = FRAC_HB * HB_XG + FRAC_CS * CS_XG
 FRAC_FORE = (EMPTY_XG - S_BASE - REM * AFT_XG) / (FORE_XG - AFT_XG)
 FRAC_AFT = REM - FRAC_FORE
 if FRAC_FORE < 0.005 or FRAC_AFT < 0.005:
-    FRAC_HB, FRAC_CS = 0.45, 0.20
+    FRAC_HB, FRAC_CS = _FB_HB, _FB_CS
     REM = 1.0 - FRAC_HB - FRAC_CS
     S_BASE = FRAC_HB * HB_XG + FRAC_CS * CS_XG
     FRAC_FORE = (EMPTY_XG - S_BASE - REM * AFT_XG) / (FORE_XG - AFT_XG)
@@ -754,7 +766,7 @@ def build_static_equilibrium():
         "disp_err_pct": rnd(abs((RHO * K_APP * V0 - W_TOTAL) / W_TOTAL * 100.0), 6),
         "Xb_mid_m": rnd(Xb0, 8),
         "xb_err_pct_L": rnd(abs((Xb0 - XG_TOTAL) / L * 100.0), 6),
-        "note": "PDF 满载出港初始浮态；已满足 R1 门禁阈值，继续迭代到更高精度平衡态",
+        "note": f"PDF {LOAD_CASE_SHORT}初始浮态；已满足 R1 门禁阈值，继续迭代到更高精度平衡态",
     }
     methods = {
         "iteration_method": "指导书(三)水线修正公式：dTf = d_sink + (Xg-Xb)/R*(L/2-xf); dTa = d_sink - (Xg-Xb)/R*(L/2+xf)",
@@ -1144,7 +1156,7 @@ def main():
     # static load
     def static_surface(x):
         return zaxis_at(seq["Ta_m"], seq["Tf_m"], x)
-    static_load, static_N_nodes, static_M_nodes = integrate_load(static_surface, "静水（2026 A级满载出港平衡）")
+    static_load, static_N_nodes, static_M_nodes = integrate_load(static_surface, f"静水（2026 {NAV_ZONE[:2]}{LOAD_CASE_SHORT}平衡）")
     static["load"] = static_load
     print(f"      static closure: N={static_load['ends']['shear_closure_pct']:.5f}% M={static_load['ends']['moment_closure_pct']:.5f}%")
 
@@ -1209,8 +1221,9 @@ def main():
             "spec_version": spec.get("schema_version"),
             "ship": spec["project"]["ship_name"],
             "rule_basis": spec["project"]["rule_basis"],
-            "navigation_zone": spec["project"]["navigation_zone"],
-            "load_case": spec["project"]["load_case"],
+            "navigation_zone": NAV_ZONE,
+            "load_case": LOAD_CASE,
+            "weight_dist_mode": WEIGHT_DIST_MODE,
             "terminology": "邦戎曲线（Bonjean curves）",
             "coordinate_system": f"x_mid: midship=0, forward positive, aft negative (m); z: baseline=0, upward positive (m); x_AP = x_mid + {HALF_L:g} (station 0=AP, station 20=FP, ΔL={DL:g}m)",
             "unit_system": f"mass t; length m; force kN (g={G:g}); moment kN·m; volume m³; ρ={RHO:g} t/m³; k={K_APP:.6f}",

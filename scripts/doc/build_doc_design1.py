@@ -28,6 +28,8 @@ DM = get_doc_meta()
 SHIP_NAME = DM["ship_name"]
 SHIP_TAG = DM["ship_tag"]
 CLASS_NAME = DM["class_name"]
+LC_SHORT = DM["load_case_short"]
+LC_TAG = DM["load_case_tag"]
 META = D1["meta"]
 PD = D1["inputs_lock"]["principal_dims"]
 L_RULE = float(PD["L_rule_m"])
@@ -58,12 +60,12 @@ TOC_JSON = OUT / f"《船舶结构设计1》大作业计算书-{SHIP_TAG}.toc.js
 OUTLINE = [
     {"key": "ch1", "level": 1, "title": "第1章 设计任务与实船基础资料"},
     {"key": "s11", "level": 2, "title": "1.1 主尺度与航区工况"},
-    {"key": "s12", "level": 2, "title": "1.2 满载出港重量重心汇总"},
+    {"key": "s12", "level": 2, "title": f"1.2 {LC_TAG}重量重心汇总"},
     {"key": "s13", "level": 2, "title": "1.3 附体系数、尾悬体处理与波高口径"},
     {"key": "ch2", "level": 1, "title": "第2章 20站型值加密与邦戎曲线"},
     {"key": "s21", "level": 2, "title": "2.1 型值表加密与面积校验"},
     {"key": "s22", "level": 2, "title": "2.2 20站邦戎曲线数据"},
-    {"key": "ch3", "level": 1, "title": "第3章 满载出港重量分布与静水平衡"},
+    {"key": "ch3", "level": 1, "title": f"第3章 {LC_TAG}重量分布与静水平衡"},
     {"key": "s31", "level": 2, "title": "3.1 空船与分项重量分布"},
     {"key": "s32", "level": 2, "title": "3.2 静水平衡迭代与浮态"},
     {"key": "s33", "level": 2, "title": "3.3 静水剪力弯矩极值"},
@@ -94,10 +96,10 @@ add_cover(
     doc,
     "《船舶结构设计课程设计（一）》",
     f"“{SHIP_NAME}”总纵弯曲外力计算书",
-    "满载出港工况 · 内河 A 级航区 · CCS 2026",
+    f"{LC_SHORT} · 内河 A 级航区 · CCS 2026",
     [
         ("班    级", CLASS_NAME),
-        ("航区工况", "内河 A 级航区 · 满载出港工况"),
+        ("航区工况", f"内河 A 级航区 · {LC_SHORT}"),
         ("规范依据", "CCS《钢质内河船舶建造规范》（2026）"),
         ("计算依据", f"{DM['drawing_ref']} 型线图、总布置图及静水力/稳性资料"),
     ],
@@ -109,7 +111,7 @@ heading(doc, OUTLINE[0]["title"], 1)
 h11 = heading(doc, OUTLINE[1]["title"], 2)
 h11.paragraph_format.space_before = Pt(3)
 h11.paragraph_format.space_after = Pt(1.5)
-para(doc, f"本计算书对应船型为“{SHIP_NAME}”钢质内河双底双舷大舱口干散货船，尾机型、双桨，计算工况为内河 A 级航区满载出港（唯一必做工况）。"
+para(doc, f"本计算书对应船型为“{SHIP_NAME}”钢质内河双底双舷大舱口干散货船，尾机型、双桨，计算工况为内河 A 级航区{LC_TAG}（唯一必做工况）。"
           f"规范依据为 {META['rule_basis']}，采用标准术语“邦戎曲线（Bonjean curves）”。"
           f"坐标系约定：x 以舯为 0、向首为正（m），z 以基线为 0、向上为正（m），x_AP = x_mid + {HALF_L:g}（站 0=AP，站 20=FP，ΔL={DL:.2f} m）。",
      size=9.5, space_after=1.2, line_spacing=1.12)
@@ -119,16 +121,16 @@ dims_rows = [
     ["垂线间长 LPP / 规范船长 L", num(PD["LPP_m"], 2), "m", f"L_rule={num(PD['L_rule_m'], 2)} m"],
     ["型宽 B", num(PD["B_m"], 2), "m", "双底双舷大舱口"],
     ["型深 D", num(PD["D_m"], 2), "m", "货舱区强力甲板边"],
-    ["设计吃水 d", num(PD["d_design_m"], 2), "m", "满载出港"],
+    ["设计吃水 d", num(PD["d_design_m"], 2), "m", LC_TAG],
     ["梁拱 f", num(PD["camber_f_m"], 2), "m", "甲板中心线抬高"],
     ["方形系数 Cb", num(PD["Cb_actual"], 3), "—", f"规范规则值截断 Cb={num(PD['Cb_rule_clamped'], 3)}"],
-    ["航速 V", num(PD["speed_kmh"], 1), "km/h", "满载出港"],
+    ["航速 V", num(PD["speed_kmh"], 1), "km/h", LC_TAG],
 ]
 add_table(doc, ["参数", "数值", "单位", "说明"], dims_rows, [4.6, 3.0, 1.8, 7.2],
           title=f"表1-1 “{SHIP_NAME}”主尺度与航区工况", font_size=7.4, cell_pad=16,
           aligns=["left", "center", "center", "left"])
-para(doc, f"满载出港排水量 Δ={num(LOAD['total_weight_t'], 3)} t，重心垂向坐标 KG={num(LOAD['KG_total_m'], 3)} m，纵向重心 x_g={num(LOAD['Xg_mid_total_m'], 3)} m（舯为原点），"
-          f"距 AP 为 {num(LOAD.get('Xg_from_AP_m', LOAD['Xg_mid_total_m'] + HALF_L), 3)} m。计算依据采用 {DM['drawing_ref']} 型线图、总布置图及原船静水力/稳性资料，并按满载出港工况逐项核定。",
+para(doc, f"{LC_TAG}排水量 Δ={num(LOAD['total_weight_t'], 3)} t，重心垂向坐标 KG={num(LOAD['KG_total_m'], 3)} m，纵向重心 x_g={num(LOAD['Xg_mid_total_m'], 3)} m（舯为原点），"
+          f"距 AP 为 {num(LOAD.get('Xg_from_AP_m', LOAD['Xg_mid_total_m'] + HALF_L), 3)} m。计算依据采用 {DM['drawing_ref']} 型线图、总布置图及原船静水力/稳性资料，并按{LC_SHORT}逐项核定。",
      size=9.5, space_after=1.2, line_spacing=1.12)
 
 h12 = heading(doc, OUTLINE[2]["title"], 2)
@@ -139,7 +141,7 @@ for idx, it in enumerate(LOAD["items"], 1):
     wrows.append([str(idx), it["name"], num(it["weight_t"], 3), num(it["KG_m"], 2), num(it["Xg_mid_m"], 2)])
 wrows.append(["—", "合计 / 加权重心", num(LOAD["total_weight_t"], 3), num(LOAD["KG_total_m"], 3), num(LOAD["Xg_mid_total_m"], 3)])
 add_table(doc, ["序号", "重量项目", "重量 (t)", "KG (m)", "Xg (m, 舯为 0)"], wrows,
-          [1.2, 6.0, 3.1, 2.7, 3.6], title="表1-2 满载出港重量重心汇总表", font_size=7.4, cell_pad=16,
+          [1.2, 6.0, 3.1, 2.7, 3.6], title=f"表1-2 {LC_TAG}重量重心汇总表", font_size=7.4, cell_pad=16,
           aligns=["center", "left", "center", "center", "center"])
 para(doc, f"{len(LOAD['items'])} 项重量之和为 {num(LOAD['total_weight_t'], 3)} t，加权重心垂向坐标 {num(LOAD['KG_total_m'], 3)} m、纵向坐标 {num(LOAD['Xg_mid_total_m'], 3)} m；货物 {_CARGO_DRY:.1f} t 与货物 10% 水份 {_CARGO_WET:.1f} t 合计 {_CARGO_TOT:.1f} t，均按同一线性密度形状布置并精准命中 Xg={_CARGO_XG:.3f} m。",
      size=9.5, space_after=1.2, line_spacing=1.12)
@@ -237,7 +239,7 @@ for it in STATIC["iterations"]:
                   small(it["xb_err_pct_L"], 6)])
 add_table(doc, ["迭代", "Tf (m)", "Ta (m)", "V主船体 (m³)", "V尾悬体 (m³)", "V总 (m³)", "排水量 (t)", "排水误差 (%)", "Xb (m)", "Xb误差 (%)L"],
           irows, [1.0, 1.35, 1.35, 1.8, 1.65, 1.75, 1.75, 1.75, 1.5, 1.7],
-          title="表3-2 满载出港静水平衡迭代收敛表", font_size=7.0, aligns=["center"] * 10, cell_pad=18)
+          title=f"表3-2 {LC_TAG}静水平衡迭代收敛表", font_size=7.0, aligns=["center"] * 10, cell_pad=18)
 eq = STATIC["equilibrium"]
 wp = eq["waterplane"]
 para(doc, f"收敛结果：Tf={num(eq['Tf_m'], 5)} m，Ta={num(eq['Ta_m'], 5)} m，平均吃水 {num(eq['mean_draft_m'], 4)} m，纵倾 {num(eq['trim_m'], 4)} m；"

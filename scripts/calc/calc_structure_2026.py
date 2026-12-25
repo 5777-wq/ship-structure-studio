@@ -63,7 +63,11 @@ G = float(_DIMS.get("g_m_s2", 9.81))
 NU_BULK = float(_SW.get("bulk_stowage_factor_v_m3_t", 0.65))
 PHI_DEG = float(_SW.get("bulk_repose_angle_deg", 37.0))
 TAN_PHI = math.tan(math.radians(PHI_DEG))
-HEAVY_BULK = NU_BULK <= 0.45  # 一般散货：未触发重散货条款（参数化保留）
+HEAVY_BULK = NU_BULK <= 0.45  # 重散货分支开关（§8.4.1.1/8.4.2.1/8.4.2.2/8.3.4.3/8.6.3.3）
+PROFILE_PREF = str(_SW.get("profile_preference", "default")).strip().lower()
+SHEER_IS_FENDER = bool(_GEO.get("sheerstrake_acts_as_fender", False))
+SQRT_K = math.sqrt(K_MAT)
+HT_LIMIT = 75.0 * SQRT_K
 CARGO_TOTAL_T = float(sum(float(it["weight_t"]) for it in _LOAD["items"] if "货" in it["name"]))
 if CARGO_TOTAL_T <= 0:
     CARGO_TOTAL_T = float(_LOAD["total_weight_t"]) * 0.75
@@ -81,7 +85,10 @@ CAMBER = float(_DIMS.get("camber_f_m", 0.20))
 CB = float(_DIMS["Cb_rule_clamped"])
 C_B_ACTUAL = float(_DIMS.get("Cb_actual", CB))
 H_DB_ORIG_MM = float(_GEO.get("db_height_original_ship_mm", _GEO.get("db_height_design_mm", 700.0)))
-H_DB = float(_GEO.get("db_height_design_mm", 700.0)) / 1000.0
+_H_DB_MM = float(_GEO.get("db_height_design_mm", 700.0))
+if HEAVY_BULK and _H_DB_MM < 800.0 - 1e-9:
+    _H_DB_MM = 800.0  # §8.4.1.1：重散货 ν<=0.45 且 L<=80m 时双底高 >=800mm
+H_DB = _H_DB_MM / 1000.0
 R_BILGE = float(_GEO.get("bilge_radius_m", 0.45))
 Y_INNER = float(_GEO.get("inner_hull_half_breadth_m", round(B * 0.376, 2)))
 B_INNER = float(_GEO.get("cargo_hold_breadth_m", round(2.0 * Y_INNER, 2)))
@@ -100,8 +107,10 @@ N_LONG_PER_BAY = max(3, int(math.ceil(_BAY_HALF / 0.68)))
 S_BOT_LONG = _BAY_HALF / float(N_LONG_PER_BAY)  # 0.6166667m (NDH282: 3 等分)
 N_LONG_PER_SIDE = 2 * (N_LONG_PER_BAY - 1)
 N_LONG_TOTAL = 2 * N_LONG_PER_SIDE
-S_STRONG = round(3.0 * S_FRAME_CARGO, 4)
+STRONG_FRAME_STEP = int(_GEO.get("strong_frame_step_frames", 3))
+S_STRONG = round(STRONG_FRAME_STEP * S_FRAME_CARGO, 4)
 S_FLOOR = S_STRONG
+S_FLOOR_LIMIT = 2.1 if HEAVY_BULK else 2.5
 
 _comp_hold = next((c for c in _COMPS_GA if "货舱" in c.get("name", "")), None)
 if _comp_hold and _comp_hold.get("x_start_m") is not None and _comp_hold.get("x_end_m") is not None:
@@ -256,7 +265,7 @@ def _check_common(required_W, required_I, span_m, plate_w, plate_t, profile, sec
     req_web = P.web_area_check(required_W, span_m)["required_a_web_cm2"] if span_m else 0.0
     ht = profile_ht(profile)
     a_ok = sec["a_web_cm2"] + 1e-9 >= req_web
-    ht_ok = ht <= 75.0 + 1e-9
+    ht_ok = ht <= HT_LIMIT + 1e-9
     i_ok = True if required_I is None else sec["I_cm4"] + 1e-9 >= required_I
     return req_web, ht, a_ok, ht_ok, i_ok
 
@@ -276,7 +285,7 @@ def add_profile(comps, cid, name, group, clause, formula, inputs, required_W,
                W_actual_cm3=sec["W_min_cm3"], I_actual_cm4=sec["I_cm4"],
                utilization=r4(required_W / max(sec["W_min_cm3"], 1e-9), 4),
                a_web_required_cm2=req_web, a_web_actual_cm2=sec["a_web_cm2"], a_web_pass=bool(a_ok),
-               h_over_t=r4(ht, 2), h_over_t_limit=75.0, h_over_t_pass=bool(ht_ok),
+               h_over_t=r4(ht, 2), h_over_t_limit=round(HT_LIMIT, 2), h_over_t_pass=bool(ht_ok),
                W_pass=bool(W_ok), I_pass=bool(i_ok),
                pass_=bool(W_ok and i_ok and a_ok and ht_ok))
     rec["pass"] = rec.pop("pass_")
@@ -287,31 +296,46 @@ def add_profile(comps, cid, name, group, clause, formula, inputs, required_W,
 
 def select_rolled_full(reqW, plate_w, plate_t, span_m=0.0, families=("unequal_angle", "equal_angle", "channel", "flat_bar"),
                        min_h=0.0, reqI=None):
-    cands = []
-    for p in P.CATALOG:
-        if p["family"] not in families:
-            continue
-        if profile_height(p) + 1e-9 < min_h:
-            continue
-        sec = P.section_with_plate(p, plate_w, plate_t)
-        if sec["W_min_cm3"] + 1e-9 < reqW:
-            continue
-        if reqI is not None and sec["I_cm4"] + 1e-9 < reqI:
-            continue
-        if span_m > 0:
-            req_web = 0.154 * reqW / span_m
-            if sec["a_web_cm2"] + 1e-9 < req_web:
+    def _pick(fams):
+        cands = []
+        for p in P.CATALOG:
+            if p["family"] not in fams:
                 continue
-        if profile_ht(p) > 75.0 + 1e-9:
-            continue
-        cands.append((sec["A_net_cm2"], profile_height(p), p["name"], p, sec))
-    if not cands:
-        return None
-    cands.sort(key=lambda x: (x[0], x[1], x[2]))
-    _, _, _, p, sec = cands[0]
-    return {"profile": P.profile_descriptor(p), "section": sec, "required_W_cm3": reqW,
-            "utilization": round(reqW / sec["W_min_cm3"], 4), "pass": True,
-            "candidate_count": len(cands)}
+            if profile_height(p) + 1e-9 < min_h:
+                continue
+            sec = P.section_with_plate(p, plate_w, plate_t)
+            if sec["W_min_cm3"] + 1e-9 < reqW:
+                continue
+            if reqI is not None and sec["I_cm4"] + 1e-9 < reqI:
+                continue
+            if span_m > 0:
+                req_web = 0.154 * reqW / span_m
+                if sec["a_web_cm2"] + 1e-9 < req_web:
+                    continue
+            if profile_ht(p) > HT_LIMIT + 1e-9:
+                continue
+            cands.append((sec["A_net_cm2"], profile_height(p), p["name"], p, sec))
+        if not cands:
+            return None
+        cands.sort(key=lambda x: (x[0], x[1], x[2]))
+        _, _, _, p, sec = cands[0]
+        return {"profile": P.profile_descriptor(p), "section": sec, "required_W_cm3": reqW,
+                "utilization": round(reqW / sec["W_min_cm3"], 4), "pass": True,
+                "candidate_count": len(cands)}
+
+    if PROFILE_PREF == "channel_first" and "channel" in families:
+        res = _pick(("channel",))
+        if res is not None:
+            return res
+    elif PROFILE_PREF == "equal_angle_first" and "equal_angle" in families:
+        res = _pick(("equal_angle",))
+        if res is not None:
+            return res
+    elif PROFILE_PREF == "folded_first" and ("unequal_angle" in families or "equal_angle" in families):
+        res = _pick(("folded_plate",))
+        if res is not None:
+            return res
+    return _pick(families)
 
 def select_T_full(reqW, plate_w, plate_t, span_m=0.0, reqI=None, min_h=150, max_h=600,
                   fixed_h=None, min_tw=8.0, min_face_b=0.0, min_face_t=0.0,
@@ -323,7 +347,7 @@ def select_T_full(reqW, plate_w, plate_t, span_m=0.0, reqI=None, min_h=150, max_
         for tw in thicks:
             if tw + 1e-9 < min_tw:
                 continue
-            if h / tw > 75.0 + 1e-9:
+            if h / tw > HT_LIMIT + 1e-9:
                 continue
             for fb in widths:
                 if fb + 1e-9 < min_face_b or fb + 1e-9 < 10.0 * min(thicks) - 1e-9:
@@ -371,7 +395,7 @@ def add_check(comps, cid, name, group, clause, formula, inputs, required, actual
 def basic_parameters():
     K1 = (8195.0 - 50.4 * L + 0.27 * L * L) * 1e-5
     K2 = 2.369 - 2.787 * CB + 1.345 * CB * CB
-    W0 = 1.0 * K1 * K2 * L * L * B
+    W0 = K_MAT * 1.0 * K1 * K2 * L * L * B
     K1I = min((1053.0 + 32.8 * L - 0.138 * L * L) * 1e-3, 3.0)
     K2I = 1.0
     I0 = K1I * K2I * W0 * L * 1e-2
@@ -473,17 +497,32 @@ def calc_shell_deck(comps):
     t_deck_min_design = float(SPEC.get("structural_geometry", {}).get("t_deck_design_mm", 12.0))
     t_deck_actual = max(t_deck_min_design, ceil_plate(max(t_deck_2412_pre, t_deck_8361_pre)))
     t_deck_edge_actual = t_deck_actual + 1.0
-    t_sheer_req = max(0.85 * t_deck_edge_actual, t_side_actual + 1.0)
-    t_sheer_actual = round_1222(t_sheer_req)
-    p = add_plate(comps, "P05_sheerstrake", "舷顶列板", "外板与甲板", "§8.3.3.1 + §2.3.5.1",
-                  f"宽≥0.15D={w_sheer_req:.4f}m；t≥max(0.85t甲板边板, t舷+1mm)",
+    delta_t_fender = 0.05 * min(L, 90.0) + 2.5
+    if SHEER_IS_FENDER:
+        t_sheer_req = max(0.85 * t_deck_edge_actual, t_side_actual + 1.0, t_side_actual + delta_t_fender)
+        t_sheer_actual = ceil_plate(t_sheer_req)
+        _sheer_clause = "§8.3.3.1 + §2.3.5.1 + §2.3.5.3"
+        _sheer_formula = f"宽≥0.15D={w_sheer_req:.4f}m；兼作护舷材 t≥max(0.85t边板, t舷+0.05L+2.5={t_side_actual + delta_t_fender:.2f}mm)"
+        _sheer_branch = f"兼作护舷材（§2.3.5.3 Δt=0.05L+2.5={delta_t_fender:.2f}mm）"
+        _sheer_note = f"按契约兼作护舷材，触发§2.3.5.3增厚 Δt={delta_t_fender:.2f}mm，实取{t_sheer_actual:g}mm"
+    else:
+        t_sheer_req = max(0.85 * t_deck_edge_actual, t_side_actual + 1.0)
+        t_sheer_actual = round_1222(t_sheer_req)
+        _sheer_clause = "§8.3.3.1 + §2.3.5.1"
+        _sheer_formula = f"宽≥0.15D={w_sheer_req:.4f}m；t≥max(0.85t甲板边板, t舷+1mm)"
+        _sheer_branch = "不兼作护舷材，另设护舷材"
+        _sheer_note = "按契约另设护舷材，舷顶列板不兼作护舷材（§2.3.5.3不触发）"
+    p = add_plate(comps, "P05_sheerstrake", "舷顶列板", "外板与甲板", _sheer_clause,
+                  _sheer_formula,
                   {"D": D, "width_req_m": round(w_sheer_req, 4), "t_side_mm": t_side_actual,
-                   "t_deck_edge_mm": t_deck_edge_actual, "fender_branch": "不兼作护舷材，另设护舷材"},
-                  t_sheer_req, t_sheer_actual, s_m=S_FRAME_CARGO, s_t_limit=100.0,
+                   "t_deck_edge_mm": t_deck_edge_actual, "fender_branch": _sheer_branch,
+                   "delta_t_fender_mm": round(delta_t_fender, 3) if SHEER_IS_FENDER else 0.0},
+                  t_sheer_req, t_sheer_actual, s_m=S_FRAME_CARGO, s_t_limit=100.0 * SQRT_K,
                   extra={"width_required_m": r4(w_sheer_req, 4), "width_actual_m": w_sheer_actual,
                          "width_pass": bool(w_sheer_actual >= w_sheer_req),
-                         "acts_as_fender": False,
-                         "fender_note": "按契约另设护舷材，舷顶列板不兼作护舷材（§2.3.5.3不触发）"})
+                         "acts_as_fender": SHEER_IS_FENDER,
+                         "delta_t_fender_mm": round(delta_t_fender, 3) if SHEER_IS_FENDER else 0.0,
+                         "fender_note": _sheer_note})
     p["pass"] = bool(p["pass"] and p["width_pass"])
     t_calc["sheer"] = t_sheer_actual
 
@@ -504,17 +543,22 @@ def calc_shell_deck(comps):
                   s_m=S_FRAME_CARGO, s_t_limit=120.0,
                   extra={"strake_height_m": r4(h_top_strake, 4),
                          "strake_width_pass": bool(h_top_strake >= 0.15 * D)})
-    t_inner_bot_req = t_side_actual + 1.0
-    t_inner_bot_actual = t_inner_bot_req
-    # 参数化校验重散货分支（一般散货不触发）：t>=5.2 s sqrt(h)+1
     h_bulk_inner = D * (1.0 - math.sin(math.radians(PHI_DEG))) / NU_BULK
     t_bulk_branch = 5.2 * S_FRAME_CARGO * math.sqrt(max(h_bulk_inner, 0.0)) + 1.0
+    if HEAVY_BULK:
+        t_inner_bot_req = max(t_side_actual + 1.0, t_bulk_branch)
+        t_inner_bot_actual = ceil_plate(t_inner_bot_req)
+        _p08_form = f"t≥max(t舷+1mm, 5.2s√h+1={t_bulk_branch:.2f}mm)（重散货ν={NU_BULK:g}已触发）"
+    else:
+        t_inner_bot_req = t_side_actual + 1.0
+        t_inner_bot_actual = t_inner_bot_req
+        _p08_form = f"t≥t舷+1mm；ν≤0.45时尚应≥5.2s√h+1（本船ν={NU_BULK:g}不触发，参数化分支已算）"
     p = add_plate(comps, "P08_inner_hull_bottom", f"内舷板底列板（舱底以上0.2D={h_bot_strake:.3f}m）", "外板与甲板", "§8.3.4.3",
-                  f"t≥t舷+1mm；ν≤0.45时尚应≥5.2s√h+1（本船ν={NU_BULK:g}不触发，参数化分支已算）",
+                  _p08_form,
                   {"range_height_m": round(h_bot_strake, 4), "t_side_mm": t_side_actual,
                    "nu": NU_BULK, "phi_deg": PHI_DEG, "h_inner_strake_m": round(h_bulk_inner, 4),
                    "heavy_bulk_branch_mm": round(t_bulk_branch, 4), "heavy_bulk_triggered": HEAVY_BULK},
-                  t_inner_bot_req, t_inner_bot_actual, s_m=S_FRAME_CARGO, s_t_limit=120.0,
+                  t_inner_bot_req, t_inner_bot_actual, s_m=S_FRAME_CARGO, s_t_limit=120.0 * SQRT_K,
                   extra={"strake_height_m": r4(h_bot_strake, 4),
                          "strake_height_pass": bool(h_bot_strake >= 0.2 * D)})
     t_calc["inner_mid"] = t_inner_mid_actual
@@ -668,7 +712,7 @@ def calc_deck_framing(comps, t_calc, h_inner):
     vg_face_b = 10.0 * vg_face_t
     ok_vg = (vg_web_w >= web_w_min and vg_web_t >= web_t_min and
              vg_face_t >= vg_web_t and vg_face_b >= 10.0 * vg_face_t)
-    rec = dict(id="P24_coaming_vertical_girder", name="舱口围板垂直桁（间距1.80m）", group="甲板骨架与舱口围板",
+    rec = dict(id="P24_coaming_vertical_girder", name=f"舱口围板垂直桁（间距{S_STRONG:.2f}m）", group="甲板骨架与舱口围板",
                kind="profile_check", clause="§8.8.5.4(4)",
                formula_text="腹板上端宽≥0.85面板宽；腹板厚≥0.7围板厚；面板厚≥腹板厚；面板宽≥10t面板",
                inputs={"flange_b_mm": flange_b, "web_width_min_mm": web_w_min, "web_t_min_mm": web_t_min,
@@ -746,7 +790,8 @@ def calc_double_bottom(comps, t_calc, h_inner):
     Ct = 0.80
     tau_eH = REH / math.sqrt(3.0)
     A_shear_req = 10.0 * Q_y_end / (Ct * tau_eH)
-    t_floor_actual = max(t_b, ceil_plate(A_shear_req * 100.0 / (H_DB * 1000.0)))
+    t_floor_min = (1.15 * t_b) if HEAVY_BULK else t_b
+    t_floor_actual = max(ceil_plate(t_floor_min), ceil_plate(A_shear_req * 100.0 / (H_DB * 1000.0)))
     A_shear_act = (H_DB * 1000.0) * t_floor_actual / 100.0  # cm2（端部无开孔）
     man_h = min(380.0, math.floor((H_DB * 1000.0 - 300.0) / 10.0) * 10.0)
     man_b = 500.0
@@ -760,17 +805,19 @@ def calc_double_bottom(comps, t_calc, h_inner):
     comps.append(dict(
         id="P30_solid_floor", name=f"货舱区双层底实肋板（间距{s_floor:.2f}m，高{H_DB*1000:.0f}mm）", group="双层底骨架",
         kind="plate_check", clause="§8.4.2.1–§8.4.2.5",
-        formula_text="s≤2.5m；t≥t船底板；h/t≤100√K；人孔h1≤0.65h, 上下边距≥max(0.15h,150), 宽≤3h1, 纵骨孔间距≥60；A_t≥10Q_y/(Ct τeH)",
-        inputs={"s_floor_m": s_floor, "h_db_mm": H_DB * 1000.0, "t_bottom_mm": t_b,
+        formula_text=f"s≤{S_FLOOR_LIMIT:.1f}m；t≥{'1.15t船底板(重散货)' if HEAVY_BULK else 't船底板'}；h/t≤100√K；人孔h1≤0.65h, 上下边距≥max(0.15h,150), 宽≤3h1, 纵骨孔间距≥60；A_t≥10Q_y/(Ct τeH)",
+        inputs={"s_floor_m": s_floor, "s_floor_limit_m": S_FLOOR_LIMIT, "h_db_mm": H_DB * 1000.0,
+                "t_bottom_mm": t_b, "heavy_bulk_triggered": HEAVY_BULK,
+                "t_floor_min_rule_mm": round(t_floor_min, 3),
                 "h1_mm": man_h, "b1_mm": man_b, "edge_mm": edge_top, "hole_gap_mm": hole_gap,
                 "h_c_cargo_m": round(h_c_cargo, 5), "h1_cargo_m": round(h1_cargo, 5),
                 "h2_cargo_m": round(h2_cargo, 5), "P_bs_kN_m2": round(P_bs, 3),
                 "P_floor_kN_m2": round(P_floor, 3), "Q_y_end_kN": round(Q_y_end, 3),
                 "tau_eH_MPa": round(tau_eH, 4)},
         required_raw_mm=None, required=round(A_shear_req, 3), actual=round(A_shear_act, 3),
-        unit="cm2", pass_=bool(t_floor_actual + 1e-9 >= t_b and s_floor <= 2.5 and man_ok and A_shear_act >= A_shear_req),
+        unit="cm2", pass_=bool(t_floor_actual + 1e-9 >= t_floor_min and s_floor <= S_FLOOR_LIMIT + 1e-9 and man_ok and A_shear_act >= A_shear_req),
         extra={"t_actual_mm": t_floor_actual, "h_t": round(H_DB * 1000.0 / t_floor_actual, 2),
-               "h_t_limit": 100.0, "s_pass": bool(s_floor <= 2.5),
+               "h_t_limit": round(100.0 * SQRT_K, 2), "s_pass": bool(s_floor <= S_FLOOR_LIMIT + 1e-9),
                "manhole": {"h1_mm": man_h, "b1_mm": man_b, "edge_top_mm": edge_top, "edge_bottom_mm": edge_bot,
                            "hole_edge_gap_mm": hole_gap, "h1_limit_mm": 0.65 * H_DB * 1000.0,
                            "edge_min_mm": max(0.15 * H_DB * 1000.0, 150.0), "pass": bool(man_ok)},
@@ -860,7 +907,7 @@ def calc_double_bottom(comps, t_calc, h_inner):
     wing_floor_h_mm = 0.5 * H_DB * 1000.0
     tw_wf = max(12.0, t_calc["bottom"])
     ft_wf = max(12.0, tw_wf)
-    fw_wf = max(100.0, 10.0 * ft_wf)
+    fw_wf = 100.0 if ft_wf <= 12.0 else 10.0 * ft_wf
     ok_wf = (wing_floor_h_mm >= 0.5 * H_DB * 1000.0 and tw_wf >= t_calc["bottom"] and
              ft_wf >= tw_wf - 1e-9 and fw_wf <= 20.0 * ft_wf and
              wing_floor_h_mm / tw_wf <= 75.0)
@@ -904,13 +951,18 @@ def calc_wing_tank(comps, t_calc):
     h_dry_side = D * (1.0 - math.sin(math.radians(PHI_DEG))) / NU_BULK
     W_inner_extra = 7.1 * s_frame * (h_dry_side * 0.5) * l_frame ** 2 if HEAVY_BULK else 0.0
     W_inner_ord_req = max(W_ord_req, W_inner_extra)
-    add_profile(comps, "P41_inner_ordinary_frame", "内舷普通肋骨（垂直扶强材，与外舷同型，间距0.60m）",
+    sel_iof = sel_of
+    if HEAVY_BULK and sel_of["section"]["W_min_cm3"] + 1e-9 < W_inner_ord_req:
+        sel_iof = select_rolled_full(W_inner_ord_req, s_frame * 1000.0, t_calc["inner_mid"], span_m=l_frame,
+                                     families=("unequal_angle", "equal_angle", "channel"))
+    add_profile(comps, "P41_inner_ordinary_frame",
+                f"内舷普通肋骨（垂直扶强材，{'重散货加强' if (HEAVY_BULK and sel_iof is not sel_of) else '与外舷同型'}，间距{s_frame:.2f}m）",
                 "舷舱骨架", "§8.6.2.2",
-                "W≥外舷普通肋骨W；ν≤0.45时另≥7.1 s h l²（本船ν=0.65不触发，已列参数化值）",
+                f"W≥外舷普通肋骨W；ν≤0.45时另≥7.1 s h l²（本船ν={NU_BULK:g}{'已触发' if HEAVY_BULK else '不触发'}）",
                 {"W_outer_req_cm3": round(W_ord_req, 3), "nu": NU_BULK,
                  "W_heavy_branch_cm3": round(W_inner_extra, 3), "heavy_triggered": HEAVY_BULK},
-                W_inner_ord_req, sel_of, l_frame, s_frame * 1000.0, t_calc["side"],
-                extra={"same_section_as_outer": True})
+                W_inner_ord_req, sel_iof, l_frame, s_frame * 1000.0, t_calc["side"],
+                extra={"same_section_as_outer": bool(sel_iof is sel_of)})
     # 外舷强肋骨 §8.6.3.1/3.2
     s_sf = S_STRONG
     z_mid_sf = (H_DB + D) / 2.0
@@ -919,7 +971,7 @@ def calc_wing_tank(comps, t_calc):
     W_sf_req = 0.6 * W_sf_full  # 跨中设水平撑材折减0.6
     plate_w_sf = P.effective_plate_width_mm("primary", l_frame, s_sf, ordinary_spacing_m=s_frame)["width_mm"]
     sel_sf = select_T_full(W_sf_req * 1.05, plate_w_sf, t_calc["side"], span_m=l_frame, min_h=200, max_h=600)
-    add_profile(comps, "P42_outer_strong_frame", "外舷强肋骨（与实肋板共面，间距1.80m，跨中设水平撑材）",
+    add_profile(comps, "P42_outer_strong_frame", f"外舷强肋骨（与实肋板共面，间距{s_sf:.2f}m，跨中设水平撑材）",
                 "舷舱骨架", "§8.6.3.1 + §8.6.3.2",
                 "W=7.6 s(h+r)l²；跨中设水平撑材×0.6",
                 {"s_m": s_sf, "z_mid_m": round(z_mid_sf, 4), "h_to_waterline_m": round(h_sf, 4),
@@ -930,13 +982,17 @@ def calc_wing_tank(comps, t_calc):
     # 内舷强肋骨 §8.6.3.3
     W_isf_extra = 7.6 * s_sf * (D * (1 - math.sin(math.radians(PHI_DEG))) / NU_BULK) * l_frame ** 2 if HEAVY_BULK else 0.0
     W_isf_req = max(W_sf_req, 0.6 * W_isf_extra)
-    add_profile(comps, "P43_inner_strong_frame", "内舷强肋骨（内舷板垂直桁，与外舷强肋骨同型）",
+    sel_isf = sel_sf
+    if HEAVY_BULK and sel_sf["section"]["W_min_cm3"] + 1e-9 < W_isf_req:
+        sel_isf = select_T_full(W_isf_req * 1.05, plate_w_sf, t_calc["inner_mid"], span_m=l_frame, min_h=200, max_h=800)
+    add_profile(comps, "P43_inner_strong_frame",
+                f"内舷强肋骨（内舷板垂直桁，{'重散货加强' if (HEAVY_BULK and sel_isf is not sel_sf) else '与外舷强肋骨同型'}）",
                 "舷舱骨架", "§8.6.3.3",
-                "W≥外舷强肋骨；ν≤0.45时另≥0.6×7.6 s h l²（不触发）",
+                f"W≥外舷强肋骨；ν≤0.45时另≥0.6×7.6 s h l²（本船ν={NU_BULK:g}{'已触发' if HEAVY_BULK else '不触发'}）",
                 {"W_outer_req_cm3": round(W_sf_req, 3), "W_heavy_branch_cm3": round(0.6 * W_isf_extra, 3),
                  "heavy_triggered": HEAVY_BULK},
-                W_isf_req, sel_sf, l_frame, plate_w_sf, t_calc["side"],
-                extra={"same_section_as_outer_strong": True})
+                W_isf_req, sel_isf, l_frame, plate_w_sf, t_calc["side"],
+                extra={"same_section_as_outer_strong": bool(sel_isf is sel_sf)})
     # 舷侧纵桁/水平桁 §8.6.4.1 + §8.6.1.3
     strong_sec = sel_sf["section"]
     W_strong_actual = strong_sec["W_min_cm3"]
@@ -1129,7 +1185,8 @@ def calc_bulkheads(comps, t_calc, wing_info):
     _er_c = next((c for c in _COMPS_GA if "机舱" in c.get("name", "")), None)
     _hd_c = next((c for c in _COMPS_GA if "货舱" in c.get("name", "")), None)
     _fp_c = next((c for c in _COMPS_GA if "首尖" in c.get("name", "")), None)
-    _is_ndh_default = (abs(L - 55.0) < 1e-6 and abs(B - 9.84) < 1e-6)
+    _bays_cfg = SPEC.get("wing_tank_bays_fr") or [[26, 38], [38, 54], [54, 66], [66, 78]]
+    _is_ndh_default = (abs(L - 55.0) < 1e-6 and abs(B - 9.84) < 1e-6 and _bays_cfg == [[26, 38], [38, 54], [54, 66], [66, 78]])
     if _is_ndh_default:
         bh_specs = [
             ("fr4_aft_peak", "Fr4 尾尖舱水密横舱壁", "干舱", 2.0, B, 0.0, D, [-2.46, 0.0, 2.46], 3.2, 0.0, 3.0, 4.0, 8.0, 7.0),
@@ -1624,6 +1681,16 @@ def geometry_summary(t_calc, deck_info, db_info, wing_info, bh_info, er_info,
         "swash_plate_ids": bh_info["swash_plate_ids"],
         "swash_stiff_ids": bh_info["swash_stiff_ids"],
         "bh_keys": bh_info["bh_keys"],
+        "strong_frame_step_frames": STRONG_FRAME_STEP,
+        "profile_preference": PROFILE_PREF,
+        "sheerstrake_acts_as_fender": SHEER_IS_FENDER,
+        "heavy_bulk": HEAVY_BULK,
+        "nu_bulk": NU_BULK,
+        "phi_deg": PHI_DEG,
+        "ReH_MPa": REH,
+        "K_factor": K_MAT,
+        "t_floor_mm": db_info.get("t_floor", t_calc["bottom"]),
+        "t_wt_floor_mm": db_info.get("t_wt_floor", t_calc["bottom"] + 1.0),
     }
 
 def main():
@@ -1645,18 +1712,23 @@ def main():
                     "§1.2.1.4", "L≥50m 时 s≤700mm",
                     {"s_bottom_long_m": S_BOT_LONG, "s_frame_m": S_FRAME_CARGO},
                     max(S_BOT_LONG, S_FRAME_CARGO), 0.70, "max", "m")
+    _h_db_min_rule = max(27 + 47 * B_INNER, 800.0 if HEAVY_BULK else 700.0)
     add_limit_check(comps, "G05_db_height", "双层底中纵剖面高度", "一般规定与布置校核",
                     "§2.6.1.2 + §8.4.1.1",
-                    "h≥max(27+47B1, 700mm)且≤1500mm；ν≤0.45时尚≥800mm（本船ν=0.65未触发）",
+                    f"h≥max(27+47B1, {'800mm(重散货)' if HEAVY_BULK else '700mm'})且≤1500mm；ν≤0.45时尚≥800mm（本船ν={NU_BULK:g}{'已触发' if HEAVY_BULK else '未触发'}）",
                     {"B1_m": B_INNER, "formula_mm": round(27 + 47 * B_INNER, 2),
+                     "h_min_rule_mm": round(_h_db_min_rule, 2),
                      "heavy_bulk_800_triggered": HEAVY_BULK, "nu": NU_BULK},
                     H_DB * 1000, 1500.0, "max", "mm")
+    if comps[-1]["actual"] + 1e-9 < _h_db_min_rule:
+        comps[-1]["pass"] = False
     add_limit_check(comps, "G06_hatch_width_ratio", "舱口宽度与船宽比 b/B", "一般规定与布置校核",
-                    "§8.1.2.1", "重散货(ν≤0.45)时 b/B≤0.8；本船ν=0.65 仅作参考校核",
+                    "§8.1.2.1", f"重散货(ν≤0.45)时 b/B≤0.8；本船ν={NU_BULK:g}{'（已触发）' if HEAVY_BULK else ' 仅作参考校核'}",
                     {"b_m": HATCH_B, "B_m": B, "nu": NU_BULK}, HATCH_B / B, 0.8, "max", "-")
     add_limit_check(comps, "G07_double_bottom_floor_spacing", "双底实肋板间距", "一般规定与布置校核",
-                    "§8.4.2.1 + §2.6.2.1", "≤2.5m（重散货≤2.1m；本船ν=0.65未触发）",
-                    {"s_floor_m": S_FLOOR}, S_FLOOR, 2.5, "max", "m")
+                    "§8.4.2.1 + §2.6.2.1", f"≤{S_FLOOR_LIMIT:.1f}m（重散货≤2.1m；本船ν={NU_BULK:g}{'已触发' if HEAVY_BULK else '未触发'}）",
+                    {"s_floor_m": S_FLOOR, "limit_m": S_FLOOR_LIMIT, "heavy_bulk": HEAVY_BULK},
+                    S_FLOOR, S_FLOOR_LIMIT, "max", "m")
     add_limit_check(comps, "G08_strong_frame_spacing", "内外舷强肋骨间距", "一般规定与布置校核",
                     "§8.6.3.1", "≤2.5m 且与实肋板共面", {"s_strong_m": S_STRONG},
                     S_STRONG, 2.5, "max", "m")
@@ -1737,8 +1809,8 @@ def main():
     n_total = len(comps)
     n_pass = sum(1 for c in comps if c.get("pass"))
 
-    note("material", "一般强度船体结构钢 ReH=235MPa, K=1.0, E=2.06e5MPa, μ=0.30（契约material，假定）")
-    note("bulk_cargo", "一般散货 ν=0.65m³/t, φ=37°（黄砂），未触发 ν≤0.45 重散货 800mm双底/1.15倍实肋板/5.2s√h+1 条款，参数化分支均保留")
+    note("material", f"船体结构钢 ReH={REH:g}MPa, K={K_MAT:g}, E={E_STEEL:.2e}MPa, μ={MU:.2f}（契约material）")
+    note("bulk_cargo", (f"重散货 ν={NU_BULK:g}m³/t, φ={PHI_DEG:g}°，已触发 ν≤0.45 重散货 800mm双底/≤2.1m实肋板/1.15倍实肋板厚/5.2s√h+1/内舷骨材加强条款" if HEAVY_BULK else f"一般散货 ν={NU_BULK:g}m³/t, φ={PHI_DEG:g}°（黄砂），未触发 ν≤0.45 重散货 800mm双底/1.15倍实肋板/5.2s√h+1 条款，参数化分支均保留"))
     note("double_bottom", f"双底高设计取{H_DB*1000:.0f}mm（原船GA为{H_DB_ORIG_MM:.0f}mm，按§2.6.1.2≥700mm与§8.4.2.4人孔≥150mm边距修正；实肋板{S_FLOOR:.2f}m，水密实肋板{_wt_fr_txt}）")
     note("cargo_hold_length", f"货舱总长{HOLD_LEN:.1f}m={HOLD_LEN/L:.3f}L（§8.1.2.6 建议≥0.65L），单舱{HOLD_LEN:.1f}m≤45m；属既有实船总布置尺寸")
     note("side_frame_span", f"外舷/内舷普通肋骨与强肋骨跨距取l=D-h_db={D:.2f}-{H_DB:.2f}={D-H_DB:.2f}m（下支撑取实肋板内缘/内底上缘z={H_DB:.2f}）；强肋骨跨中设水平撑材×0.6，普通肋骨设1道舷侧纵桁×0.5")
@@ -1759,7 +1831,7 @@ def main():
     note("stem_and_rudder", f"首柱钢管按表2.13.1.2取Φ{STEM_TUBE[0]:g}×{STEM_TUBE[1]:g}（A级{STEM_ROW_LABEL}）；首尖舱平均肋骨跨距4.0m（保守假定）；舵面积{RUDDER_AREA:.1f}m²、V={V_MAX:g}km/h、舵托计算距离l=2.0m为契约估算值")
     note("tail_shaft", f"双桨尾轴架局部加强：尾轴出口处外板{t_calc['bottom']+2:g}mm（t底{t_calc['bottom']:g}mm+2mm），尾轴架穿处外板{1.5*t_calc['side']:g}mm（1.5t舷）；尾轴架支臂按§2.13.4.5/4.7需螺旋桨轴径，本阶段仅按§2.3.7.1控制局部板厚（未虚构轴径）")
     note("deckhouse", f"两层甲板室假设：一层居住舱室{DH1['len']:.1f}m×{DH1['wid']:.2f}m×{DH1['h']:.2f}m（{DH1['fr']},Nt=1）；二层驾驶室{DH2['len']:.1f}m×{DH2['wid']:.2f}m×{DH2['h']:.2f}m（Nt=0）；围壁/甲板骨材间距0.60m；强扶强材间距2.50m；不参与总纵弯曲（§2.16.1.1）")
-    note("fender", "舷顶列板不兼作护舷材（contract sheerstrake_acts_as_fender=false），另设护舷材，§2.3.5.3不触发")
+    note("fender", (f"舷顶列板兼作护舷材（contract sheerstrake_acts_as_fender=true），触发§2.3.5.3增厚 Δt=0.05L+2.5={0.05*min(L,90.0)+2.5:.2f}mm，实取{t_calc['sheer']:g}mm" if SHEER_IS_FENDER else "舷顶列板不兼作护舷材（contract sheerstrake_acts_as_fender=false），另设护舷材，§2.3.5.3不触发"))
     note("framing", f"混合骨架式：货舱双底与内底纵骨架（s_bot_long={S_BOT_LONG:.4f}m，中桁材y=0、旁桁材y=±{B_INNER/4.0:.2f}、内舷y=±{Y_INNER:.2f}），舷侧与甲板横骨架式（普通肋骨s={S_FRAME_CARGO:.2f}m与强肋骨{S_STRONG:.2f}m交替，甲板横梁{S_FRAME_CARGO:.2f}m+强横梁{S_STRONG:.2f}m），机舱/首尾横骨架式")
     note("section_scope", "总纵剖面为全船值：舷侧/内舷/甲板/外板左右各2，中桁材1；连续纵向构件包括外板、内底、内舷三列板、甲板边板+开口外甲板条、连续舱口围板+顶缘面板、中/旁桁材、船底/内底纵骨、内外舷侧纵桁/水平桁；不计甲板室")
     note("plate_rounding", f"板厚计算值按§1.2.2.2圆整，实取≥规范圆整值；工程梯度：船底/舭列板/舷侧/内舷中列板/内底板={t_calc['bottom']:g}mm，平板龙骨/内舷顶底列板={t_calc['keel']:g}/{t_calc['inner_top']:g}/{t_calc['inner_bot']:g}mm，仅强力甲板因§2.2.5.9+§2.2.5.11板格屈曲闭环取{t_calc['deck']:g}mm（边板{t_calc['deck_edge']:g}、角隅{t_calc['corner']:g}），按§8.8.5.2围板不小于强力甲板厚取{deck_info['t_coam']:g}mm，舷顶列板按§8.3.3.1(0.85×{t_calc['deck_edge']:g}={0.85*t_calc['deck_edge']:.2f}→§1.2.2.2四舍五入)取{t_calc['sheer']:g}mm")

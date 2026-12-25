@@ -28,6 +28,8 @@ DM = get_doc_meta()
 SHIP_NAME = DM["ship_name"]
 SHIP_TAG = DM["ship_tag"]
 CLASS_NAME = DM["class_name"]
+LC_SHORT = DM["load_case_short"]
+LC_TAG = DM["load_case_tag"]
 CM = {c["id"]: c for c in S["components"]}
 GEO = S["design_geometry"]
 PAR = D2["parameters"]
@@ -131,6 +133,8 @@ def clean_assumption(key, text):
     if key in ("engine_seat", "stem_and_rudder"):
         return t.replace("为契约估算值", "为任务书估算值")
     if key == "fender":
+        if GEO.get("sheerstrake_acts_as_fender"):
+            return f"舷顶列板兼作护舷材（触发 §2.3.5.3 增厚 Δt=0.05L+2.5={0.05*min(GEO['L'],90.0)+2.5:.2f} mm），实取 {dfmt(GEO['t_sheer_mm'],1)} mm。"
         return "舷顶列板不兼作护舷材（按设计任务书规定，舷顶列板不兼作护舷材），另设护舷材，§2.3.5.3 不触发。"
     if key == "framing":
         return t.replace("s_bot_long=0.6167m", "船底纵骨间距 s=0.6167 m")
@@ -141,7 +145,7 @@ def clean_assumption(key, text):
     if key == "VD_rule":
         return f"按 §8.2.2.2 连续舱口围板计入剖面惯性矩，并按 §2.2.3.6 取等效甲板距 V_D=max[(z_T−z_n)(0.9+0.2·y_T/B), z_D−z_n]，其中 z_T={dfmt(GEO['zz_t'],4)} m、y_T={dfmt(GEO['y_t'],2)} m、z_D={dfmt(GEO['D'],2)} m；围板底 z={dfmt(GEO['coaming_base_z_m'],4)} m；未沿用旧模板 I/(D−z_n)。"
     if key == "bending_sign":
-        return t.replace("M1静水极值", "满载出港静水极值")
+        return t.replace("M1静水极值", f"{LC_TAG}静水极值")
     if key == "buckling_envelope":
         return "屈曲按表 2.2.5.2 折减板厚：强力甲板/围板 Δt 取 0.10t 且限制在 0.7～2.0 mm，船底/内底/舷侧 Δt 取 0.15t 且限制在 0.7～2.25 mm，内舷板（一面干舱一面液舱）Δt 取 0.08t 且限制在 0.6～1.5 mm；板格/纵骨临界应力按 §2.2.5.5～§2.2.5.10，横骨架式强力甲板板格按 §2.2.5.11 采用后屈曲平均极限应力 σu=(1−2Cy)σE+CyReH，且允许压应力不大于 0.8σu；全部项目要求通过。"
     if key == "excel_formulas":
@@ -302,10 +306,10 @@ add_cover(
     doc,
     "《船舶结构设计课程设计（二）》",
     f"“{SHIP_NAME}”船体结构规范计算书（CCS 2026）",
-    "内河 A 级航区 · 满载出港工况",
+    f"内河 A 级航区 · {LC_SHORT}",
     [
         ("班    级", CLASS_NAME),
-        ("航区工况", "内河 A 级航区 · 满载出港工况"),
+        ("航区工况", f"内河 A 级航区 · {LC_SHORT}"),
         ("规范依据", "CCS《钢质内河船舶建造规范》（2026）"),
         ("计算依据", "CCS《钢质内河船舶建造规范》（2026）及全船布置参数"),
     ],
@@ -315,7 +319,7 @@ add_toc(doc, OUTLINE)
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[0]["title"], 1)
 heading(doc, OUTLINE[1]["title"], 2)
-para(doc, f"本计算书依据 CCS《钢质内河船舶建造规范》（2026）第 1、2、8 章，对“{SHIP_NAME}”满载出港工况（内河 A 级航区）进行全船横向构件规范计算与选型。"
+para(doc, f"本计算书依据 CCS《钢质内河船舶建造规范》（2026）第 1、2、8 章，对“{SHIP_NAME}”{LC_SHORT}（内河 A 级航区）进行全船横向构件规范计算与选型。"
           f"主尺度为 L={dfmt(GEO['L'],2)} m、B={dfmt(GEO['B'],2)} m、D={dfmt(GEO['D'],2)} m、d={dfmt(GEO['d'],2)} m、r={dfmt(GEO['r'],2)} m、"
           f"Cb(rule)={dfmt(GEO['Cb_rule'],3)}（实船 Cb={dfmt(PAR['Cb_actual'],3)}）；一般强度船体结构钢 ReH=235 MPa、K=1.0、E=2.06×10⁵ MPa、μ=0.30。")
 para(doc, f"全船共计 {S['meta']['component_count']} 项构件与限值校核，板件、骨材型材及布置构造项目全部满足 CCS 2026 规范要求；不适用的空项在表中以“—”表示。")
@@ -326,7 +330,7 @@ para(doc, f"结构型式：混合骨架式。货舱区双层底（h={dfmt(GEO['h
           f"舷侧与甲板为横骨架式：普通肋骨/横梁 s={dfmt(GEO['s_frame_m'],2)} m，强肋骨/实肋板/强横梁 s={dfmt(GEO['s_strong_m'],2)} m；机舱与首尾为横骨架式（s={dfmt(GEO.get('s_frame_er_m',0.5),2)} m）。")
 para(doc, f"货舱总长 {dfmt(GEO['hold_len_m'],1)} m（={dfmt(GEO['hold_len_m']/GEO['L'],3)}L<0.65L，属既有实船布置）；连续舱口纵围板高 {dfmt(GEO['coaming_height_m'],2)} m、厚 {dfmt(GEO['t_coaming_mm'],1)} mm，"
           f"围板底起算于 y={dfmt(GEO['y_t'],2)} m 处含梁拱甲板 z={dfmt(GEO['coaming_base_z_m'],4)} m，顶缘 z_T={dfmt(GEO['zz_t'],4)} m；舱口 {dfmt(GEO['hatch_b_m'],1)}×{dfmt(GEO['hatch_len_m'],1)} m、四角 R{dfmt(GEO['hatch_corner_r_m'],2)} m。"
-          f"两层甲板室不参与总纵弯曲（§2.16.1.1）；舷顶列板不兼作护舷材、另设护舷材。")
+          f"两层甲板室不参与总纵弯曲（§2.16.1.1）；{'舷顶列板兼作护舷材（§2.3.5.3）' if GEO.get('sheerstrake_acts_as_fender') else '舷顶列板不兼作护舷材、另设护舷材'}。")
 
 heading(doc, OUTLINE[3]["title"], 2)
 ass_rows = [[str(i), ASSUMP_CN.get(a.get("key"), "其他工程约定"), clean_assumption(a.get("key"), a.get("text", "—"))]
@@ -334,7 +338,7 @@ ass_rows = [[str(i), ASSUMP_CN.get(a.get("key"), "其他工程约定"), clean_as
 add_table(doc, ["序号", "类别", "工程假设与取值依据（共 28 项）"], ass_rows,
           [0.8, 2.9, 12.9], title=f"表1-1 船体结构设计主要工程假设与边界条件（{len(ass_rows)} 项）", font_size=7.3,
           aligns=["center", "left", "left"])
-para(doc, f"上述 {len(ass_rows)} 项假设覆盖材料、散货特性 ν=0.65、双底 {dfmt(GEO['h_db_m']*1000,0)} mm、货舱总长 {dfmt(GEO['hold_len_m'],1)} m、舷舱横舱壁布置、护舷材另设、双机 {dfmt(GEO.get('ne_kw',440),0)} kW/舵面积 {dfmt(GEO.get('rudder_area_m2',3.5),1)} m²/双桨、两层甲板室、"
+para(doc, f"上述 {len(ass_rows)} 项假设覆盖材料、散货特性 ν={GEO.get('nu_bulk', 0.65):g}、双底 {dfmt(GEO['h_db_m']*1000,0)} mm、货舱总长 {dfmt(GEO['hold_len_m'],1)} m、舷舱横舱壁布置、{'舷顶兼作护舷材' if GEO.get('sheerstrake_acts_as_fender') else '护舷材另设'}、双机 {dfmt(GEO.get('ne_kw',440),0)} kW/舵面积 {dfmt(GEO.get('rudder_area_m2',3.5),1)} m²/双桨、两层甲板室、"
           "倒角钢 Γ 带板建模及规范圆整规则，已在本计算书中完整列出。")
 
 # ---------------------------------------------------------------------------
@@ -398,8 +402,8 @@ prows = [
     ["波浪附加弯矩 Mw", "§2.2.4.5", dfmt(PAR["Mw_CCS"], 2), "kN·m", f"Kw={dfmt(PAR['Kw'],5)}，KM={dfmt(PAR['KM'],2)}，Cb 规则值 {_CB_DISP}"],
     ["波浪附加剪力 Fw（中段 KF=0.7）", "§2.2.4.6", dfmt(PAR["Fw_CCS_mid"], 2), "kN", f"KwF={dfmt(PAR['KwF'],5)}，KF_mid={dfmt(PAR['KF_mid'],2)}"],
     ["波浪附加剪力 Fw（包络 KF=1.0）", "§2.2.4.6", dfmt(PAR["Fw_CCS_env"], 2), "kN", f"KF_env={dfmt(PAR['KF_env'],2)}，剪应力校核采用包络值"],
-    ["静水经验参考 Ms_ref", "§2.2.4 参考", dfmt(PAR["Ms_empirical_ref_kNm"], 2), "kN·m", "仅作经验对照，不替代满载出港静水实算"],
-    ["总重量 Δ", "满载出港静水计算", dfmt(PAR["delta_total_t"], 3), "t", f"Xg={dfmt(D1['inputs_lock']['Xg_mid_m'], 3)} m，Cb={_CB_DISP}（规则）"],
+    ["静水经验参考 Ms_ref", "§2.2.4 参考", dfmt(PAR["Ms_empirical_ref_kNm"], 2), "kN·m", f"仅作经验对照，不替代{LC_TAG}静水实算"],
+    ["总重量 Δ", f"{LC_TAG}静水计算", dfmt(PAR["delta_total_t"], 3), "t", f"Xg={dfmt(D1['inputs_lock']['Xg_mid_m'], 3)} m，Cb={_CB_DISP}（规则）"],
 ]
 add_table(doc, ["参数", "规范条款", "数值", "单位", "计算口径说明"], prows, [5.0, 1.8, 2.2, 1.4, 6.2],
           title="表2-2 规范基本参数表（§2.2 / §8.2）", font_size=7.3, aligns=["left", "center", "center", "center", "left"], cell_pad=14)
@@ -455,7 +459,7 @@ add_equation(
     eq_no="3-1",
 )
 para(doc, f"进而按 t≥max(0.8t_1, 5.8s√h) 得计算值 {dfmt(p09.get('required_raw_mm'),3)} mm、圆整 {dfmt(p09.get('required_rule_rounded_mm'),1)} mm，实取 {dfmt(p09.get('actual_mm'),1)} mm，s/t={dfmt(p09.get('s_over_t'),2)}≤120。")
-para(doc, f"（2）舷顶列板 P05：不兼作护舷材，另设护舷材（§2.3.5.3 不触发）；宽≥0.15D={dfmt(p05.get('width_required_m'),4)} m，实取 {dfmt(p05.get('width_actual_m'),2)} m；"
+para(doc, f"（2）舷顶列板 P05：{'兼作护舷材（触发 §2.3.5.3 增厚）' if GEO.get('sheerstrake_acts_as_fender') else '不兼作护舷材，另设护舷材（§2.3.5.3 不触发）'}；宽≥0.15D={dfmt(p05.get('width_required_m'),4)} m，实取 {dfmt(p05.get('width_actual_m'),2)} m；"
           f"厚≥{dfmt(p05.get('required_raw_mm'),2)} mm→圆整 {dfmt(p05.get('required_rule_rounded_mm'),1)} mm、实取 {dfmt(p05.get('actual_mm'),1)} mm。")
 para(doc, f"（3）内舷板三列板：顶列板 P07 高 {dfmt(p07.get('strake_height_m'),3)} m≥0.15D、厚 {dfmt(p07.get('actual_mm'),1)} mm；底列板 P08 高 {dfmt(p08.get('strake_height_m'),3)} m≥0.2D、厚 {dfmt(p08.get('actual_mm'),1)} mm；中间列板 P06 厚 {dfmt(CM['P06_inner_hull_mid'].get('actual_mm'),1)} mm。")
 para(doc, f"（4）强力甲板 P10：规范计算 {dfmt(p10.get('required_raw_mm'),2)} mm→圆整 {dfmt(p10.get('required_rule_rounded_mm'),1)} mm，考虑 §2.2.5.9+§2.2.5.11 板格屈曲闭环后实取 {dfmt(p10.get('actual_mm'),1)} mm；"

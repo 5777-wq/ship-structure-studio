@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ship-structure-studio"
-version = "1.3.0"
-description = "Reusable inland steel ship structural design studio: hydrostatics/longitudinal strength, CCS 2026 rule checks, dual-mode CAD (V3 Shapely code prototypes + Plan 1 template-in-place engine), automated M4 figure crops, DOCX/PDF reports, R1-R4 + optional R3P gates and multi-version controller."
+version = "1.4.0"
+description = "Reusable inland steel ship structural design studio: hydrostatics/longitudinal strength, CCS 2026 rule checks (fender/heavy-bulk/K_factor), multi-group differentiation switches, dynamic V6 surgical CAD binding, dual-mode CAD, automated M4 figure crops, DOCX/PDF reports, R1-R4 + R3V6 gates and 3-case offline CI."
 requires-python = ">=3.10"
 license = { text = "Educational / Course Design Use" }
 authors = [{ name = "Ship Structure Design Course Project" }]

@@ -467,6 +467,9 @@ def get_doc_meta(spec: Optional[Dict] = None) -> Dict[str, str]:
     date_text = os.environ.get("SHIP_STUDIO_DATE") or "2026 年 12 月"
     _ga_ref = str((proj.get("drawing_no_ref") or {}).get("ga_lines") or "母型资料")
     _draw_ref = "4194G" if "4194G" in _ga_ref else _ga_ref
+    _raw_lc = os.environ.get("SHIP_STUDIO_LOAD_CASE") or str(proj.get("load_case") or "满载出港工况")
+    _lc_short = re.sub(r"[（(][^）)]*[）)]", "", _raw_lc).strip() or "满载出港工况"
+    _lc_tag = _lc_short.replace("工况", "").strip() or "满载出港"
     return {
         "ship_name": ship_name,
         "ship_tag": ship_name.replace(" ", ""),
@@ -476,7 +479,9 @@ def get_doc_meta(spec: Optional[Dict] = None) -> Dict[str, str]:
         "advisor": advisor,
         "date_text": date_text,
         "nav_zone": str(proj.get("navigation_zone") or "A级航区"),
-        "load_case": str(proj.get("load_case") or "满载出港工况"),
+        "load_case": _raw_lc,
+        "load_case_short": _lc_short,
+        "load_case_tag": _lc_tag,
         "drawing_ref": _draw_ref,
     }
 
