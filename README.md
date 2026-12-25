@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0_(MIT_+_NO_CLAUDE)-red.svg" alt="License: MITNC-1.0"/></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-blue.svg" alt="License: PolyForm Noncommercial 1.0.0"/></a>
 </p>
 
 ---
@@ -290,9 +290,9 @@ python scripts/run_pipeline.py \
 
 ## 许可证（License）
 
-本仓库采用 **`MIT + NO CLAUDE License (MITNC-1.0)`**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`，Source-Available，非 OSI 认证开源协议）：
+本仓库采用 **`PolyForm Noncommercial License 1.0.0`**（<https://polyformproject.org/licenses/noncommercial/1.0.0>，与姊妹仓库 [`ship-design-studio`](https://github.com/5777-wq/ship-design-studio) 保持一致）：
 
-- 对除被排除方外的**所有个人、高校、开发者及企业**，授予与标准 MIT 协议相同的自由使用、复制、修改、分发与商用权限；
-- 明确排除 **Anthropic, PBC 及其关联方、员工/承包商（为其工作时）与旗下全部 Claude 模型、产品、爬虫及内部研究系统**，保留全部著作权与文本/数据挖掘权利（含欧盟 DSM 指令 2019/790 第 4(3) 条）。
+- 欢迎**个人学习、高校教学、非营利机构及学术研究**免费使用、修改与分发（须保留版权声明与本协议）；
+- **未经作者另行授权，禁止用于任何商业用途**。
 
 完整条款请见 [LICENSE](./LICENSE)。
