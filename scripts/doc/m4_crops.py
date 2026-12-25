@@ -34,7 +34,11 @@ def load_layout(out_dir, layout=None):
                     man = json.loads(mp.read_text(encoding="utf-8"))
                     act = str(man.get("active_output_version") or man.get("active") or "")
                     if act:
-                        if "v4" in act or "template" in act:
+                        if "v6" in act or "surgical" in act:
+                            sel = "v6_v4_surgical"
+                        elif "v5" in act or "topology" in act:
+                            sel = "v5_topology_fixed"
+                        elif "v4" in act or "template" in act:
                             sel = "v4_template_in_place"
                         elif act in layouts:
                             sel = act
@@ -42,7 +46,14 @@ def load_layout(out_dir, layout=None):
                 except Exception:
                     pass
         if sel is None:
-            sel = "v4_template_in_place" if (Path(out_dir) / "plan1_audit_report.json").exists() else "v3_code"
+            if (out_dir / "v6_audit_report.json").exists() or (out_dir / "gates" / "r3v6_report.json").exists():
+                sel = "v6_v4_surgical"
+            elif (out_dir / "v5_audit_report.json").exists() or (out_dir / "gates" / "r3v5_report.json").exists():
+                sel = "v5_topology_fixed"
+            elif (out_dir / "plan1_audit_report.json").exists():
+                sel = "v4_template_in_place"
+            else:
+                sel = "v3_code"
     return layouts.get(sel, {}), sel
 
 

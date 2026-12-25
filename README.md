@@ -3,7 +3,7 @@
 
 <p align="center">
   <b>适用课程：船舶结构设计课程设计（《船舶结构设计 1》总纵弯曲外力 + 《船舶结构设计 2》船体结构规范设计与总纵强度校核）</b><br/>
-  主尺度/型值契约 → 20 站邦戎曲线与麦卡尔总纵外力 → CCS 2026（105 项构件 + 舯剖面模数/应力/屈曲 + 活公式 Excel）→ A2 中横剖面图 / A1 基本结构图 → 三份 DOCX/PDF 正式计算书 → R1–R4 复合验收（62 项全绿）+ 可选 R3P Plan 1 反刷分门禁（10 项）
+  主尺度/型值契约 → 20 站邦戎曲线与麦卡尔总纵外力 → CCS 2026（105 项构件 + 舯剖面模数/应力/屈曲 + 活公式 Excel）→ A2 中横剖面图 / A1 基本结构图 → 三份 DOCX/PDF 正式计算书 + 手写精简版 → R1–R4 + R3V6 复合验收（55 项全绿）+ 可选 R3V5 / R3P 门禁
 </p>
 
 ---
@@ -66,9 +66,28 @@
 ![原型 2 全纵骨架大船基本结构图](./docs/demo/arch2_basic_full.png)
 ![原型 3 横骨架单层底横剖面图](./docs/demo/arch3_midship_full.png)
 
-### 4. 双模式 CAD：Plan 1 原院模板原地无损精改（v4，用户复验返修版）
+### 4. 四模式 CAD：v6 原地拓扑精修（推荐）、v5-R2、v4 与 V3.2
 
-> 有原院高质量 DWG/DXF 母图时，本仓库新增 `scripts/cad_plan1/` 通用引擎：保留母图主窗口结构几何 ≥95%（实测中横 99.38% / 基本 99.84%），逐句柄替换为宁东湖 282 CCS 2026 真值并重绘正规 HH-A1/JH-A2 图框。V3.2 纯代码 Shapely 三原型保留为无母图兜底（`--cad-mode code`，默认向后兼容）。
+> **当前推荐路线（有原院母图时）**：使用 **`scripts/cad_v6/`（`--cad-mode template_surgical`）+ `reviewers/r3_v6_surgical_gate.py`（`R3V6`）**。`v6` 直接在 `cad_plan1`（v4）输出上做原地手术式精修，**零区域清空、零重画外轮廓**，保留 95%+ 原院跑道形人孔、弯趾减重孔、双层甲板室、细箭头与原生 `DIMENSION` 样式（基本图 PDF 矢量图元 `26,878`），并通过语义定位解析全部 `cad_plan1` 新建实体；同时保留 `v5-R2`（`template_topology_fixed`）、`v4`（`template_in_place`）与 `V3.2` 纯代码 Shapely 三原型（`code`，默认兜底）。
+
+![中横剖面图（v6 原地精修）](./docs/demo/v6_midship_full.png)
+![基本结构图（v6 原地精修）](./docs/demo/v6_basic_full.png)
+![v6 六处关键精修 300 DPI 特写](./docs/demo/v6_zooms_verify.png)
+
+#### 历史备选：v5-R2 真实拓扑重修
+
+> **重要经验**：仅有原院母图且只靠“几何保留率 ≥95%”门禁（v4）并不能拦住跨船拓扑硬伤（例如把母图 94.6 m 大船的 4 跨双底、3 道水平桁、双舱口、首尾内舷行、旧 `0.85 m` 甲板室或 `±4150` 舱底内舷直接留下来）。`scripts/cad_v5/`（`--cad-mode template_topology_fixed`）+ `reviewers/r3_v5_topology_gate.py`（`R3V5`）作为历史备选保留，新项目有原院母图时优先使用上述 `v6`。
+
+![中横剖面图（v5-R2 拓扑重修）](./docs/demo/v5_midship_full.png)
+![基本结构图（v5-R2 拓扑重修）](./docs/demo/v5_basic_full.png)
+![v5-R2 六处关键拓扑重修特写](./docs/demo/v5_topology_zooms.png)
+
+- **`v5-R2` 关键修正**：
+  - **中横**：#51 组合肋板（0 人孔、单三角形肘板）、#50 实肋板（2 椭圆人孔 + `Φ108×4`/`Φ60×4`）、#26 水密无孔实肋板（竖向 `-10×100`）；仅保留 BL+3100 1 道舷侧纵桁；修正放大图 Ⅰ–Ⅴ 的 `T225×8/140×8`、`T275×8/140×8` 与真 `t=10` 肘板；`#26` 竖链 `700+2400+2030=5130` / `6216.9` 与底链 `6×617 / 2×1850 / 1220`。
+  - **基本**：单一大舱口 `7400×29500 R900` + 四角 `t=18` 加厚板；舱底内舷精确 `±3700`、旁桁材 `±1850`；删 `±2800` 旧轴线、残框 `500/1000` 与假 `617` 尺寸；`Fr46` 仅限舷舱（0 贯舱）；LOA `58800`、22 肋位 `@500`、纵剖双底 `700` / 甲板 `5130` / 围板 `6216.9`、两层甲板室（`41740/44190`）与双桨虚线投影。
+- **Excel 与文档 P1 修复及学术排版升级**：`calc_midship_modulus.py` 补齐 `B08/B09` 剪切屈曲应力、清除内部路径并经 Excel COM 持久化全部 130 个公式缓存值；三份计算书采用 Word 原生 OMML 公式（Cambria Math 真分式/根号/积分/求和、右对齐 `(X-Y)` 编号）、无框点线制表位目录、经典三线表、真下标与工程短编号，消除寡行大白页（`design1` 10 页、`structure` 19 页、`modulus` 9 页）、补全 `表5-3`/`表A-1` `Tf`/`Ta`、同步 `v5-R2` 嵌图；新增 `build_handwritten_docs.py` 自动生成 7 页 `手写精简版/`（3 份 DOCX/PDF + `00_手写抄写指南.txt`，可通过 `--no-handwritten` 跳过）。
+
+#### 历史参考：Plan 1 原院模板原地无损精改（v4）
 
 ![中横剖面图（Plan 1 v4）](./docs/demo/plan1_midship_full.png)
 ![基本结构图（Plan 1 v4）](./docs/demo/plan1_basic_full.png)
@@ -90,7 +109,9 @@
 | **`R1`** | 邦戎 0–10 站对照、静水/波浪平衡与剪力弯矩闭合、术语“邦戎曲线” | `13 / 13 PASS` |
 | **`R2`** | CCS 2026 105 项构件、舯剖面模数/`V_D`/应力/9 项屈曲、活公式 Excel 零错 | `29 / 29 PASS` |
 | **`R3`** | A2/A1 图幅、零 `DIMENSION`、严格 GB2312、1.5 mm 拓扑 0 悬空、首尾 100% 满铺、14 张切片 | `13 / 13 PASS` |
-| **`R4`** | 三份 DOCX/PDF 正式计算书、58/58 目录页码 0 误差、0 空白页、0 代码味泄漏 | `7 / 7 PASS` |
+| **`R3V6`（推荐）** | `v6` 原地拓扑精修：2 跨双底、`#26` 竖/底链、`385A9` 去重、`380×500` 居中、单一大舱口、`Fr46` 0 贯舱、单壳去内舷、PDF 图幅与矢量丰富度 | `6 / 6 PASS` |
+| **`R3V5`（备选）** | `v5-R2` 真实拓扑重修：#51/#50/#26 三种双底拓扑、单一大舱口、`±3700/±1850`、`Fr46` 0 贯舱、两层甲板室、黑名单 0、两图 PDF 0 非预期重叠 | `7 / 7 PASS` |
+| **`R4`** | 三份 DOCX/PDF 正式计算书、58/58 目录页码 0 误差、0 寡行大白页、0 代码味泄漏 | `7 / 7 PASS` |
 | **`R3P`（可选）** | Plan 1 模板原地精改：几何保留率≥95%、旧船/AI/乱码、压字/压框/越界、单位正则、DIMENSION 碰撞、CCS 关键规格与模数、标题比例、10 张特写+人工目检清单 | `10 / 10 PASS`（v4） |
 
 ---
@@ -119,7 +140,33 @@ python scripts/run_pipeline.py \
   --no-autocad
 ```
 
-### Plan 1 模板原地精改（需自备原院母图 DXF）
+### v6 原地拓扑精修模式（有原院母图 DXF 时最推荐）
+
+```bash
+python scripts/run_pipeline.py \
+  --spec examples/ndh282_spec.json \
+  --offsets examples/ndh282_offsets_and_bonjean_ref.json \
+  --out-dir ./studio_v6_out \
+  --stages calc1,calc2,cad,doc,verify \
+  --cad-mode template_surgical \
+  --template-midship path/to/tpl_midship1.dxf \
+  --template-basic path/to/tpl_basic3.dxf
+```
+
+### v5-R2 真实拓扑重修模式（备选）
+
+```bash
+python scripts/run_pipeline.py \
+  --spec examples/ndh282_spec.json \
+  --offsets examples/ndh282_offsets_and_bonjean_ref.json \
+  --out-dir ./studio_v5_out \
+  --stages calc1,calc2,cad,doc,verify \
+  --cad-mode template_topology_fixed \
+  --template-midship path/to/tpl_midship1.dxf \
+  --template-basic path/to/tpl_basic3.dxf
+```
+
+### Plan 1 模板原地精改（v4 历史模式，需自备原院母图 DXF）
 
 ```bash
 # 单独运行 Plan 1 引擎（构建两张图 → AutoCAD 导出 DWG/PDF → 250 DPI PNG → A01–A08 审计）

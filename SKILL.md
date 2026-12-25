@@ -1,6 +1,6 @@
 ---
 name: ship-structure-studio
-description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环、双模式 CAD 成图（默认 V3 纯代码 Shapely 2D 拓扑内核 + 3 套语义原型；有原院 DWG/DXF 母图时优先 Plan 1 模板原地无损精改引擎，支持等比适配/零缩放平移、逐句柄替换、DIMENSION 显式覆写、正规 HH-A1/JH-A2 图框重绘与货舱纵底混骨改造）、参数化 M4 嵌图裁剪、三份正式 DOCX/PDF 计算书与目录真实页码回写，并内置 R1–R4 与可选 R3P Plan 1 反刷分门禁（几何保留率≥95%、旧船/AI/乱码/压字/压框/越界/单位正则）及多版本控制器。
+description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环（含 Excel COM 公式缓存持久化）、四模式 CAD 成图（推荐有原院母图时用 v6 `template_surgical` 基于 v4 原地精修引擎，另有 v5-R2 `template_topology_fixed`、v4 `template_in_place` 与默认 V3 纯代码 Shapely 兜底）、参数化 M4 嵌图裁剪、三份 DOCX/PDF 正式计算书与目录真实页码回写及手写精简版，并内置 R1–R4 + R3V6/R3V5 门禁及多版本控制器。
 ---
 
 # ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill
@@ -31,15 +31,17 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
     ├── examples/  （4 份参考真源副本 + plan1_ndh282_config.json + m4_crop_layout.json）
     ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册、全 6 模板 34 零件量化规范、
     │               plan1_template_in_place_playbook.md、autocad2026_headless_playbook.md）
-    ├── docs/demo/ （V3 纯代码原型图 + Plan 1 v4 成品/母图对比/6 处特写 + PLAN1_DEMO_NOTES.md）
+    ├── docs/demo/ （V3 纯代码原型图 + Plan 1 v4 成品/对比 + v5-R2 拓扑重修 + v6 原地精修成品与特写 + PLAN1_DEMO_NOTES.md）
     ├── scripts/
-    │   ├── run_pipeline.py       统一 CLI 总控（--cad-mode code|template_in_place）
+    │   ├── run_pipeline.py       统一 CLI 总控（--cad-mode code|template_in_place|template_topology_fixed|template_surgical）
     │   ├── version_ctl.py        通用多版本控制器（snapshot/verify/status/switch）
-    │   ├── calc/                 calc_design1.py / plot_design1.py / profiles_db.py / calc_structure_2026.py / calc_midship_modulus.py
+    │   ├── calc/                 calc_design1.py / plot_design1.py / profiles_db.py / calc_structure_2026.py / calc_midship_modulus.py（含 Excel COM 公式缓存回写）
     │   ├── cad/                  V3 纯代码兜底：cad_kernel.py（Shapely 内核与 0.05 mm 拓扑门禁）/ template_blocks.py / cad_components.py / archetypes/ / cad_midship_struct.py / cad_basic_struct.py
-    │   ├── cad_plan1/            Plan 1 模板原地无损精改引擎：plan1_common.py / plan1_audit.py / run_plan1.py
-    │   └── doc/                  doc_common.py / build_doc_*.py / export_pdf_toc.py / m4_crops.py / make_m4_crops.py
-    └── reviewers/                verify_all.py + r1_design1_gate.py … r4_doc_gate.py + r3_plan1_gate.py（R3P，可选）
+    │   ├── cad_plan1/            Plan 1 v4 模板原地无损精改引擎：plan1_common.py / plan1_audit.py / run_plan1.py
+    │   ├── cad_v5/               v5-R2 真实拓扑重修引擎：v5_common.py / v5_targets.py / v5_midship.py / v5_basic.py / v5_plates.py / run_v5.py
+    │   ├── cad_v6/               v6 原地拓扑精修引擎（推荐）：v6_midship.py / v6_basic.py / run_v6.py（语义定位全部 cad_plan1 新建实体）
+    │   └── doc/                  doc_common.py / build_doc_*.py / build_handwritten_docs.py / export_pdf_toc.py / m4_crops.py / make_m4_crops.py
+    └── reviewers/                verify_all.py + r1_design1_gate.py … r4_doc_gate.py + r3_plan1_gate.py（R3P，v4）+ r3_v5_topology_gate.py（R3V5，v5-R2）+ r3_v6_surgical_gate.py（R3V6，v6）
 
 ## 4. 五阶段 SOP（标准作业程序）
 
@@ -74,15 +76,35 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
 - 审计：`plan1_audit.py` A01–A08（几何保留率≥95%、旧船/AI/乱码、文字互压/压框/越界、CCS key tokens、单位笔误正则如 `BL+\d{1,2}\.\d+ mm`、DIMENSION 块文字插入点碰撞、标题比例/禁写）；`reviewers/r3_plan1_gate.py`（R3P，P1.01–P1.10）追加 10 张 ≥240 DPI 切片与 `plan1_visual_checklist.json` 人工目检清单。
 - AutoCAD 要点：`CTAB Model` + `_UCS W`、按 `$PSTYLEMODE` 选 `monochrome.ctb/.stb`、**纯 ASCII 随机临时目录**、导出后校验 PDF 非空白；详见 `references/autocad2026_headless_playbook.md`。
 
-### 阶段 4：doc — 三份正式计算书与 PDF 目录回写
-- 脚本：build_doc_design1.py / build_doc_structure.py / build_doc_modulus.py + export_pdf_toc.py（Windows Word COM）。
-- 核心：动态读取 M1/M2 JSON 与 M3/M4 插图；A4、页眉页脚 PAGE 域、目录两遍回写真实页码（误差 0）。
-- M4 嵌图参数化：`scripts/doc/make_m4_crops.py` + `examples/m4_crop_layout.json`（`v4_template_in_place` / `v3_code` 两套纸面裁剪框，可用 `--crop-layout auto|v4_template_in_place|v3_code`）；`build_doc_structure.py` 不再硬编码旧版详图坐标；doc 阶段自动先生成 4 张嵌图（midship_nodes_AB / midship_node_C / midship_crop_cargo / basic_full）。
+#### 3C（历史备选）：v5-R2 真实拓扑重修引擎（`--cad-mode template_topology_fixed`）
+- 引擎与门禁：`scripts/cad_v5/{run_v5,v5_common,v5_targets,v5_midship,v5_basic,v5_plates}.py` + `reviewers/r3_v5_topology_gate.py`（`R3V5`，`V5.01–V5.07`）。
+- 为什么取代仅看“几何保留率 ≥95%”的 v4？因为 v4 在只查保留率的前提下，允许母图大船拓扑（#51/#50 4 跨 7 纵骨与 3 道水平桁、双舱口、首尾单壳误留内舷、舱底内舷 `±4150`、旧 `0.85 m` 甲板室、`Fr46` 贯舱）蒙混过关。`v5-R2` 先由 `cad_plan1 --no-autocad` 生成样式/图框底座，再做**真实拓扑重修与语义解析**（不依赖 `cad_plan1` 新生成句柄稳定性）：
+  - 中横：#51 组合肋板（0 人孔、单三角形肘板）、#50 实肋板（2 椭圆人孔 + `Φ108×4`/`Φ60×4`）、#26 水密无孔实肋板（竖向 `-10×100`）；仅保留 BL+3100 1 道舷侧纵桁；放大图 Ⅰ–Ⅴ 修正 `T225×8/140×8` / `T275×8/140×8` 与真 `t=10` 肘板；`#26` 竖链 `700+2400+2030=5130` / 总高 `6216.9` 与底链 `6×617 / 2×1850 / 1220`。
+  - 基本：单一大舱口 `7400×29500 R900` + 四角 `t=18` 加厚板；舱底内舷精确 `±3700` 与旁桁材 `±1850`；删除 `±2800` 旧轴线、残框 `500/1000` 与 5 个假 `617` 标注；`Fr46` 严格限定于左右舷舱（0 贯舱）；LOA=`58800`、Fr78~99 共 22 肋位 `@500`、纵剖双底 `700` / 甲板 `5130` / 围板 `6216.9`、两层甲板室（`41740 / 44190`，`注 5` 净空 ≥400 mm）、双桨虚线投影标注。
+- 入口：
+  - `python scripts/run_pipeline.py --stages calc1,calc2,cad,doc,verify --cad-mode template_topology_fixed --template-midship path/to/tpl_midship1.dxf --template-basic path/to/tpl_basic3.dxf --out-dir ./studio_out`
+  - `python scripts/cad_v5/run_v5.py --template-midship ... --template-basic ... --spec examples/ndh282_spec.json --out-dir ./v5_out`
+- 文档与 Excel 协同：`calc_midship_modulus.py` 在保存后自动尝试 Excel COM（或 `PATH` 中的 `soffice`）重算并写入全部 130 个公式缓存值（补齐 `B08/B09` 剪切屈曲应力，清除内部代号）；`m4_crop_layout.json` 内置 `"v5_topology_fixed"` 裁剪预设；`doc_common.py` 与 `build_doc_design1.py` 消除寡行大白页（`design1` 第 1 章完整落在第 3 页，`structure` 19 页，`modulus` 9 页）。
+
+#### 3D（最推荐，有原院母图时）：v6 原地拓扑精修引擎（`--cad-mode template_surgical`）
+- 引擎与门禁：`scripts/cad_v6/{v6_midship,v6_basic,run_v6}.py` + `reviewers/r3_v6_surgical_gate.py`（`R3V6`，`V6.01–V6.06`）。
+- 为什么优于 `v5-R2` 重绘路线？`v5-R2` 依赖区域清空与代码重画外板/甲板室，容易丢掉原院船厂细部（跑道形人孔、折角减重孔、双层甲板室与细箭头）。`v6` 直接在 `cad_plan1`（v4）输出上做原地手术式精修，**零区域清空、零重画外轮廓**，保留 95%+ 原院矢量细节（基本图 PDF 矢量图元 `26,878`），并通过语义定位解析全部 `cad_plan1` 新建实体（标题栏留白、右上 7 行摘要、主要尺度表、备注 4/5 与右侧 4 条说明）：
+  - 中横：#50/#51/#26 双底改为 2 跨（`1850+1850`），复用原院真实跑道形人孔与弯趾减重孔；仅留 BL+3100 单道舷侧纵桁；`#26` 底链 `610+6×617 / 1220+1850+1850`、竖链 `700+2400+2030=5130 / 6130`；删重 `385A9`、保留 `#51` 底引线、`380×500` 居中缩小、放大图 Ⅱ/Ⅲ/Ⅳ 规格统一为 `T225×8/140×8` / `T275×8/140×8`。
+  - 基本：单一大舱口 `7400×29500 R900` + 四角 `R1350` 加厚板 `t=18`、旁桁材 `±1850`；`Fr46` 严格限定左右舷舱（0 贯舱）；删除首尾单壳误留内舷行、残框 `500/1000`、假 `617` 标注与旧轴线；规范化 `@500` 与 `700×10 @1800`；标题栏留白。
+- 入口：
+  - `python scripts/run_pipeline.py --stages calc1,calc2,cad,doc,verify --cad-mode template_surgical --template-midship path/to/tpl_midship1.dxf --template-basic path/to/tpl_basic3.dxf --out-dir ./studio_out`
+  - `python scripts/cad_v6/run_v6.py --template-midship ... --template-basic ... --spec examples/ndh282_spec.json --out-dir ./v6_out`
+
+### 阶段 4：doc — 三份正式计算书、手写精简版与 PDF 目录回写
+- 脚本：build_doc_design1.py / build_doc_structure.py / build_doc_modulus.py + export_pdf_toc.py（Windows Word COM）+ build_handwritten_docs.py（`手写精简版/`，可用 `--no-handwritten` 跳过）。
+- 排版规范：高校工科标准样式——Word 原生 OMML 公式（Cambria Math 真分式/根号/积分/求和、右对齐 `(X-Y)` 编号）、无框点线制表位目录（两遍导出回写真实页码，误差 0）、经典三线表（顶底 1.5 pt 黑线、表头下 0.75 pt 黑线、无竖线）、行内真下标与工程短编号；同步产出 7 页 `手写精简版/`（3 份 DOCX/PDF + `00_手写抄写指南.txt`）。
+- 核心：动态读取 M1/M2 JSON 与 M3/M4 插图；A4、页眉页脚 PAGE 域。
+- M4 嵌图参数化：`scripts/doc/make_m4_crops.py` + `examples/m4_crop_layout.json`（`v6_v4_surgical` / `v5_topology_fixed` / `v4_template_in_place` / `v3_code` 四套纸面裁剪框，可用 `--crop-layout auto|v6_v4_surgical|v5_topology_fixed|v4_template_in_place|v3_code`）；`build_doc_structure.py` 不再硬编码旧版详图坐标；doc 阶段自动先生成 4 张嵌图（midship_nodes_AB / midship_node_C / midship_crop_cargo / basic_full）。
 - 红线：正文/表格/图题零内部代号/源码键名泄漏；单位上标规范；--no-word 可跳过 Word COM 仅保留 DOCX 与目录占位。
 
 ### 阶段 5：verify — 独立复核门禁
 - 单阶段自检：run_pipeline.py 的 verify_calc 聚合关键数值并写入 verify_calc.json。
-- 完整门禁：reviewers/verify_all.py 依次运行 r1–r4 门禁并输出聚合 verify_report.json；任一失败退出码非 0。提供 `--plan1-midship-template` 与 `--plan1-basic-template` 时自动追加 **R3P**（`r3_plan1_gate.py`，P1.01–P1.10，输出 `gates/r3p_report.json`）。
+- 完整门禁：reviewers/verify_all.py 依次运行 r1–r4 门禁并输出聚合 verify_report.json；任一失败退出码非 0。`--cad-mode template_surgical` 时自动以 **R3V6**（`r3_v6_surgical_gate.py`，`V6.01–V6.06`）验证 v6 原地精修与 PDF 矢量丰富度；`--cad-mode template_topology_fixed` 时自动以 **R3V5**（`r3_v5_topology_gate.py`，`V5.01–V5.07`）验证真实拓扑与两图 PDF 零非预期重叠；`template_in_place` 模式下提供 `--plan1-midship-template` 与 `--plan1-basic-template` 时自动追加 **R3P**（`r3_plan1_gate.py`，P1.01–P1.10）。
 - 版本控制：任何 `output/` 切换前必须先用 `python scripts/version_ctl.py snapshot <id> --from output --include ...` 登记快照并 `verify`；`switch <id>` 只接受已注册且 SHA-256 校验通过的快照（staging + 逐文件替换 + 自动备份 + 失败回滚），严禁未归档直接覆盖。
 
 ## 5. 一键运行

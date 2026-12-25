@@ -1,7 +1,110 @@
 {
   "schema": "ship-structure-studio.m4_crop_layout.v1",
-  "note": "All boxes are paper mm with TOP-LEFT origin (PyMuPDF page coordinates). v4_template_in_place = JH-A2 1:60 Plan 1 layout; v3_code = legacy V3 Shapely archetype layout. Selection order: CLI --layout > env M4_CROP_LAYOUT > auto (cad_versions/version_manifest.json active_output_version or presence of plan1_audit_report.json) > v3_code.",
+  "note": "All boxes are paper mm with TOP-LEFT origin (PyMuPDF page coordinates). v6_v4_surgical = v6 surgical in-place JH-A2 1:60 layout (recommended); v5_topology_fixed = v5-R2 true-topology JH-A2 1:60 layout; v4_template_in_place = JH-A2 1:60 Plan 1 layout; v3_code = legacy V3 Shapely archetype layout. Selection order: CLI --layout > env M4_CROP_LAYOUT > auto (cad_versions/version_manifest.json active_output_version or presence of v6_audit_report.json / gates/r3v6_report.json / v5_audit_report.json / gates/r3v5_report.json / plan1_audit_report.json) > v3_code.",
   "layouts": {
+    "v6_v4_surgical": {
+      "midship_nodes_AB": {
+        "boxes": [
+          [
+            260.0,
+            215.0,
+            398.0,
+            382.0
+          ]
+        ],
+        "dpi": 280,
+        "combine": "single"
+      },
+      "midship_node_C": {
+        "boxes": [
+          [
+            444.0,
+            113.0,
+            578.0,
+            240.0
+          ],
+          [
+            504.0,
+            246.0,
+            583.0,
+            334.0
+          ]
+        ],
+        "dpi": 280,
+        "combine": "hstack",
+        "gap_px": 24
+      },
+      "midship_crop_cargo": {
+        "boxes": [
+          [
+            42.0,
+            8.0,
+            452.0,
+            206.0
+          ]
+        ],
+        "dpi": 250,
+        "combine": "single"
+      },
+      "basic_full": {
+        "mode": "copy_png"
+      }
+    },
+    "v5_topology_fixed": {
+      "midship_nodes_AB": {
+        "boxes": [
+          [
+            260.0,
+            214.0,
+            401.5,
+            382.0
+          ]
+        ],
+        "dpi": 280,
+        "combine": "single"
+      },
+      "midship_node_C": {
+        "boxes": [
+          [
+            474.0,
+            120.0,
+            578.0,
+            246.0
+          ],
+          [
+            504.0,
+            242.0,
+            583.0,
+            342.0
+          ]
+        ],
+        "dpi": 280,
+        "combine": "hstack",
+        "gap_px": 24
+      },
+      "midship_crop_cargo": {
+        "boxes": [
+          [
+            55.0,
+            12.0,
+            246.0,
+            206.0
+          ],
+          [
+            250.0,
+            12.0,
+            444.0,
+            206.0
+          ]
+        ],
+        "dpi": 240,
+        "combine": "hstack",
+        "gap_px": 24
+      },
+      "basic_full": {
+        "mode": "copy_png"
+      }
+    },
     "v4_template_in_place": {
       "midship_nodes_AB": {
         "boxes": [

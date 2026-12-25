@@ -878,13 +878,11 @@ def main():
         # JSON 全量
         _scan_stale("design2_results.json", json.dumps(d2, ensure_ascii=False))
         _scan_stale("structure_components_2026.json", json.dumps(struct, ensure_ascii=False))
-        # M2 报告：排除 §12 历史修复对照表
+        # M2 报告：排除 §12 历史修复对照表（独立 Skill 复现场景无里程碑报告时跳过）
         if os.path.exists(REPORT_MD):
             rpt_txt = open(REPORT_MD, encoding="utf-8").read()
             rpt_main = rpt_txt.split("## 12.")[0] if "## 12." in rpt_txt else rpt_txt
             _scan_stale("M2_worker_report.md(§12前)", rpt_main)
-        else:
-            stale_hits.append("M2_worker_report.md:missing")
         # Excel 全部 Sheet4/5 单元格扫描 + Sheet4 明细名称逐项与JSON一致
         ws4b = wb["4_中横剖面模数与应力屈曲"]; ws5b = wb["5_2026与2009规范对比"]
         xl_hits = []

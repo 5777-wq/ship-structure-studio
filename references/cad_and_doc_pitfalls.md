@@ -60,3 +60,11 @@
 - **AutoCAD 2026 无头**：`CTAB Model` + `_UCS W`；`$PSTYLEMODE`=1 用 `monochrome.ctb`、=0 用 `monochrome.stb`；随机纯 ASCII 临时目录防 2 KB 空白 PDF/裁剪错位；导出后校验 PDF 图元/文本非空。详见 `references/autocad2026_headless_playbook.md`。
 - **多版本**：`scripts/version_ctl.py snapshot/verify/status/switch`，未归档严禁覆盖 `output/`，切换需 staging + 哈希复核 + 失败回滚。
 - 完整流程见 `references/plan1_template_in_place_playbook.md`；示例与三种捷径避坑见 `docs/demo/PLAN1_DEMO_NOTES.md`。
+
+## 8. v5-R2 真实拓扑重修与 Excel/DOCX 验收复盘
+
+- **为什么“几何保留率 ≥95%”不够用**：母图往往是更大吨位船（4 跨双底、3 道水平桁、双舱口、旧 `0.85 m` 上建），单纯原地替换文本必然“算图两张皮”。必须按本船计算书重绘 `#51/#50/#26` 三种双底模式、单一大舱口、`±3700/±1850` 舱底布局、`Fr46` 仅限舷舱（0 贯舱）、两层甲板室，并用 `r3_v5_topology_gate.py`（`R3V5`）逐项做真拓扑与零重叠断言。
+- **句柄稳定性**：`cad_plan1` 新建的摘要行、主要尺度表、注释行与舱底纵骨在重新运行后可能被分配不同句柄；下游 `cad_v5` 必须采用前缀/几何语义解析，禁止写死上游新建句柄。
+- **`TEXT` 对齐陷阱**：含 `valign=2`（`MIDDLE_LEFT`）的 `TEXT`（如基本图顶部 `注 1..4`），仅改 `dxf.insert` 无效，`align_point` 仍停在旧 y；必须调用 `e.set_placement((x, y), align=TextEntityAlignment.MIDDLE_LEFT)`。
+- **Excel 缓存值持久化**：openpyxl 不计算公式结果；交付前必须经 Excel COM `CalculateFullRebuild()` + `Save()`（或无头 LibreOffice）写入 130 个公式的缓存值并核查 `cached_none == 0`、`errors == 0`。
+- **计算书收紧寡行页**：`design1` 第 1 章若跨出 9 行到第 4 页，仅对第 1 章局部收紧字号/间距即可整体落入第 3 页，不影响 `structure`（≥18 页）和 `modulus`（≥8 页）。

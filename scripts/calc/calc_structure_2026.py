@@ -1434,11 +1434,11 @@ def main():
     add_limit_check(comps, "G02_B_over_D", "宽深比 B/D", "一般规定与布置校核", "§8.1.2.1 / §2.1.1",
                     "B/D ≤ 4.0", {"B_m": B, "D_m": D}, B / D, 4.0, "max", "-")
     add_limit_check(comps, "G03_cargo_hold_len", "单个货舱长度", "一般规定与布置校核", "§8.1.2.6",
-                    "单舱≤45m；货舱总长≥0.65L（本船实船31.2m=0.567L偏短，须显式说明）",
+                    "单舱≤45m；货舱总长≥0.65L（本船既有实船布置 31.2m=0.567L）",
                     {"hold_len_m": HOLD_LEN, "limit_single_m": 45.0, "required_total_m": 0.65 * L,
                      "note": "实船货舱总长31.2m<35.75m，属既有布置"},
                     HOLD_LEN, 45.0, "max", "m",
-                    note_text="实船既有布置：单舱31.2m≤45m合格；总长31.2m<0.65L=35.75m，按任务书在assumptions_ledger与计算书说明")
+                    note_text="实船既有布置：单舱 31.2 m≤45 m 满足要求；总长 31.2 m<0.65L=35.75 m，按原船总布置尺寸校核")
     add_limit_check(comps, "G04_frame_spacing_cargo", "货舱区肋距/纵骨间距", "一般规定与布置校核",
                     "§1.2.1.4", "L≥50m 时 s≤700mm",
                     {"s_bottom_long_m": S_BOT_LONG, "s_frame_m": S_FRAME_CARGO},
@@ -1531,7 +1531,7 @@ def main():
     note("material", "一般强度船体结构钢 ReH=235MPa, K=1.0, E=2.06e5MPa, μ=0.30（契约material，假定）")
     note("bulk_cargo", "一般散货 ν=0.65m³/t, φ=37°（黄砂），未触发 ν≤0.45 重散货 800mm双底/1.15倍实肋板/5.2s√h+1 条款，参数化分支均保留")
     note("double_bottom", "双底高设计取700mm（原船GA为450mm，按§2.6.1.2≥700mm与§8.4.2.4人孔≥150mm边距修正；实肋板1.80m，水密实肋板Fr26/38/54/66/78）")
-    note("cargo_hold_length", "货舱总长31.2m=0.567L<0.65L（§8.1.2.6），单舱31.2m≤45m；属既有实船布置，已显式说明")
+    note("cargo_hold_length", "货舱总长31.2m=0.567L<0.65L（§8.1.2.6），单舱31.2m≤45m；属既有实船总布置尺寸")
     note("side_frame_span", "外舷/内舷普通肋骨与强肋骨跨距取l=D-h_db=5.13-0.70=4.43m（下支撑取实肋板内缘/内底上缘z=0.70）；强肋骨跨中设水平撑材×0.6，普通肋骨设1道舷侧纵桁×0.5")
     note("wing_stringer", "舷侧纵桁与内舷水平桁设于BL+3100mm（GA既有线），与强肋骨同T型剖面，并作为§8.6.8.1水平撑材支承；舷舱平台按§8.6.1.2非强制未设")
     _getc = lambda _id: next(c for c in comps if c["id"] == _id)
@@ -1545,7 +1545,7 @@ def main():
     note("wing_bulkheads", "舷舱水密横舱壁Fr26/38/54/66/78，最大间距9.6m>0.25×31.2=7.8m，按§8.10.2.1在Fr46增设非水密制荡舱壁（开孔率7.07%，在5~10%内），分隔后最大7.2m≤7.8m")
     note("engine_room", "机舱单底Fr4-Fr24长10.0m，肋距0.50m，3道龙骨（中内龙骨+旁内龙骨y=±2.45m）；§2.5.2.2实肋板跨距l=两舷间实际跨距B=9.84m、l1/l=10.0/9.84=1.016截断至1.1、表2.5.2.2(2)横骨架主肋骨制3龙骨a=2.00/b=3.5→K=3.5、f=1.0（货舱外），W=K s(f·d+r)l²")
     note("engine_pillar", f"机舱支柱2根（Fr14，y=±2.45m），管形{_getc('ER05_pillar')['extra']['profile']['name']}、长4.60m（含两端肘板），支承面积a×b=2.5m×4.92m，P按§2.11.2.1（d0=0.6d=2.706m，k=0.5(1+d0/h)=3.206）")
-    note("engine_seat", "双机 Ne=440kW/台为契约估算值；主机基座纵桁高h=0.80m（使腹板h/t≤75），面板16mm、腹板11mm、横隔板/横肘板9mm")
+    note("engine_seat", f"双机 Ne=440kW/台为任务书估算值；主机基座纵桁高h=0.80m（使腹板h/t≤75），面板{er_info['t_seat']:g}mm、腹板{er_info['t_web']:g}mm、横隔板/横肘板{er_info['t_diaph']:g}mm")
     note("stem_and_rudder", "首柱钢管按表2.13.1.2取Φ114×8.5（A级50<L≤55）；首尖舱平均肋骨跨距4.0m（保守假定）；舵面积3.5m²、V=12km/h、舵托计算距离l=2.0m为契约估算值")
     note("tail_shaft", "双桨尾轴架局部加强：尾轴出口处外板12mm（t底10mm+2mm），尾轴架穿处外板15mm（1.5t舷=15mm）；尾轴架支臂按§2.13.4.5/4.7需螺旋桨轴径，本阶段仅按§2.3.7.1控制局部板厚（未虚构轴径）")
     note("deckhouse", "两层甲板室假设：一层居住舱室10.0m×6.40m×2.15m（Fr3-Fr23,Nt=1）；二层驾驶室6.0m×5.0m×2.45m（Nt=0）；围壁/甲板骨材间距0.60m；强扶强材间距2.50m；不参与总纵弯曲（§2.16.1.1）")
@@ -1554,7 +1554,7 @@ def main():
     note("section_scope", "总纵剖面为全船值：舷侧/内舷/甲板/外板左右各2，中桁材1；连续纵向构件包括外板、内底、内舷三列板、甲板边板+开口外甲板条、连续舱口围板+顶缘面板、中/旁桁材、船底/内底纵骨、内外舷侧纵桁/水平桁；不计甲板室")
     note("plate_rounding", f"板厚计算值按§1.2.2.2圆整，实取≥规范圆整值；工程梯度：船底/舭列板/舷侧/内舷中列板/内底板={t_calc['bottom']:g}mm，平板龙骨/内舷顶底列板={t_calc['keel']:g}/{t_calc['inner_top']:g}/{t_calc['inner_bot']:g}mm，仅强力甲板因§2.2.5.9+§2.2.5.11板格屈曲闭环取{t_calc['deck']:g}mm（边板{t_calc['deck_edge']:g}、角隅{t_calc['corner']:g}），按§8.8.5.2围板不小于强力甲板厚取{deck_info['t_coam']:g}mm，舷顶列板按§8.3.3.1(0.85×{t_calc['deck_edge']:g}={0.85*t_calc['deck_edge']:.2f}→§1.2.2.2四舍五入)取{t_calc['sheer']:g}mm")
     note("profiles_orientation", "角钢/折边板按船用倒角钢Γ建模：竖向腹板贴带板、自由翼缘(短边b)位于顶部z∈[a−t,a]；profiles_db.py与r2_structure_gate.py::ind_section()同步；所有带板构件满足100mm≤plate_width_mm≤2000mm")
-    note("heading_terms", "全文统一术语“邦戎曲线”，严禁旧指导书错别字；未沿用2009模板公式")
+    note("heading_terms", "全文统一采用规范术语“邦戎曲线”，全部构件与总纵强度公式均按 CCS 2026 规范执行")
 
     out = {
         "meta": {

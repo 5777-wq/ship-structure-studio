@@ -127,13 +127,14 @@ def main(argv=None) -> int:
     ap.add_argument("--no-autocad", action="store_true")
     ap.add_argument("--accore", default="", help="accoreconsole.exe 路径（Plan 1 模式；也可设环境变量 ACCORE_CONSOLE）")
     ap.add_argument("--no-word", action="store_true")
+    ap.add_argument("--no-handwritten", action="store_true", help="doc 阶段跳过生成手写抄写精简版（3 份 DOCX/PDF + 指南）")
     ap.add_argument("--no-plot", action="store_true", help="calc1 中跳过 matplotlib 工程图绘制")
-    ap.add_argument("--cad-mode", choices=["code", "template_in_place"], default="code",
-                    help="cad 阶段模式：code=V3.2 Shapely 纯代码原型（默认）；template_in_place=Plan 1 原院模板原地无损精改引擎")
-    ap.add_argument("--template-midship", default="", help="Plan 1 中横母图 DXF（--cad-mode template_in_place 必填）")
-    ap.add_argument("--template-basic", default="", help="Plan 1 基本图母图 DXF（--cad-mode template_in_place 必填）")
-    ap.add_argument("--plan1-config", default=str(EX / "plan1_ndh282_config.json"), help="Plan 1 数据配置 JSON")
-    ap.add_argument("--crop-layout", default="auto", help="doc 阶段 M4 裁剪布局：auto | v4_template_in_place | v3_code")
+    ap.add_argument("--cad-mode", choices=["code", "template_in_place", "template_topology_fixed", "template_surgical"], default="code",
+                    help="cad 阶段模式：code=V3.2 Shapely 纯代码原型（默认）；template_in_place=Plan 1 v4 原地无损精改引擎；template_topology_fixed=v5-R2 真实拓扑重修引擎；template_surgical=v6 基于 v4 原地拓扑精修引擎（推荐）")
+    ap.add_argument("--template-midship", default="", help="Plan 1/v5/v6 中横母图 DXF")
+    ap.add_argument("--template-basic", default="", help="Plan 1/v5/v6 基本图母图 DXF")
+    ap.add_argument("--plan1-config", default=str(EX / "plan1_ndh282_config.json"), help="Plan 1/v5/v6 数据配置 JSON")
+    ap.add_argument("--crop-layout", default="auto", help="doc 阶段 M4 裁剪布局：auto | v6_v4_surgical | v5_topology_fixed | v4_template_in_place | v3_code")
     ap.add_argument("--workspace", default=None, help="verify 阶段传递给 verify_all.py 的工程根目录（默认当前目录）")
     args = ap.parse_args(argv)
 
@@ -155,9 +156,48 @@ def main(argv=None) -> int:
         elif stage == "calc2":
             _run([sys.executable, SC / "calc" / "calc_structure_2026.py", "--spec", spec, "--out-dir", out_dir])
             _run([sys.executable, SC / "calc" / "calc_midship_modulus.py", "--spec", spec, "--out-dir", out_dir])
-        elif stage in ("cad", "cad_plan1", "cad_code"):
-            mode = "template_in_place" if stage == "cad_plan1" else ("code" if stage == "cad_code" else args.cad_mode)
-            if mode == "template_in_place":
+        elif stage in ("cad", "cad_plan1", "cad_code", "cad_v5", "cad_v6"):
+            if stage == "cad_v6":
+                mode = "template_surgical"
+            elif stage == "cad_v5":
+                mode = "template_topology_fixed"
+            elif stage == "cad_plan1":
+                mode = "template_in_place"
+            elif stage == "cad_code":
+                mode = "code"
+            else:
+                mode = args.cad_mode
+            if mode == "template_surgical":
+                tm = Path(args.template_midship).resolve() if args.template_midship else None
+                tb = Path(args.template_basic).resolve() if args.template_basic else None
+                if not (tm and tb and tm.exists() and tb.exists()):
+                    raise SystemExit("--cad-mode template_surgical requires existing --template-midship and --template-basic DXF files")
+                cmd = [sys.executable, SC / "cad_v6" / "run_v6.py",
+                       "--template-midship", tm, "--template-basic", tb,
+                       "--spec", spec,
+                       "--config", str(Path(args.plan1_config).resolve()),
+                       "--cad-source", cad_source, "--out-dir", out_dir]
+                if args.accore:
+                    cmd += ["--accore", str(Path(args.accore).resolve())]
+                if args.no_autocad:
+                    cmd.append("--no-autocad")
+                _run(cmd)
+            elif mode == "template_topology_fixed":
+                tm = Path(args.template_midship).resolve() if args.template_midship else None
+                tb = Path(args.template_basic).resolve() if args.template_basic else None
+                if not (tm and tb and tm.exists() and tb.exists()):
+                    raise SystemExit("--cad-mode template_topology_fixed requires existing --template-midship and --template-basic DXF files")
+                cmd = [sys.executable, SC / "cad_v5" / "run_v5.py",
+                       "--template-midship", tm, "--template-basic", tb,
+                       "--spec", spec,
+                       "--config", str(Path(args.plan1_config).resolve()),
+                       "--cad-source", cad_source, "--out-dir", out_dir]
+                if args.accore:
+                    cmd += ["--accore", str(Path(args.accore).resolve())]
+                if args.no_autocad:
+                    cmd.append("--no-autocad")
+                _run(cmd)
+            elif mode == "template_in_place":
                 tm = Path(args.template_midship).resolve() if args.template_midship else None
                 tb = Path(args.template_basic).resolve() if args.template_basic else None
                 if not (tm and tb and tm.exists() and tb.exists()):
@@ -180,6 +220,10 @@ def main(argv=None) -> int:
         elif stage == "doc":
             if args.crop_layout != "auto":
                 os.environ["M4_CROP_LAYOUT"] = args.crop_layout
+            elif args.cad_mode == "template_surgical":
+                os.environ["M4_CROP_LAYOUT"] = "v6_v4_surgical"
+            elif args.cad_mode == "template_topology_fixed":
+                os.environ["M4_CROP_LAYOUT"] = "v5_topology_fixed"
             elif args.cad_mode == "template_in_place":
                 os.environ["M4_CROP_LAYOUT"] = "v4_template_in_place"
             crop_script = SC / "doc" / "make_m4_crops.py"
@@ -191,14 +235,21 @@ def main(argv=None) -> int:
             if args.no_word:
                 toc_cmd.append("--no-word")
             _run(toc_cmd)
+            hw_script = SC / "doc" / "build_handwritten_docs.py"
+            if hw_script.exists() and not args.no_handwritten:
+                hw_cmd = [sys.executable, hw_script, "--out-dir", out_dir]
+                if args.no_word:
+                    hw_cmd.append("--no-word")
+                _run(hw_cmd)
         elif stage == "verify_calc":
             rc = verify_calc(out_dir, Path(spec))
             if rc != 0:
                 return rc
         elif stage == "verify":
-            ws = str(Path(args.workspace).resolve()) if args.workspace else str(Path.cwd().resolve())
-            vcmd = [sys.executable, RV / "verify_all.py", "--workspace", ws, "--spec", spec, "--offsets", offsets, "--out-dir", out_dir]
-            if args.template_midship and args.template_basic:
+            ws = str(Path(args.workspace).resolve()) if args.workspace else str(PKG_ROOT)
+            vcmd = [sys.executable, RV / "verify_all.py", "--workspace", ws, "--spec", spec, "--offsets", offsets,
+                    "--out-dir", out_dir, "--cad-mode", args.cad_mode]
+            if args.cad_mode == "template_in_place" and args.template_midship and args.template_basic:
                 vcmd += ["--plan1-midship-template", str(Path(args.template_midship).resolve()),
                          "--plan1-basic-template", str(Path(args.template_basic).resolve()),
                          "--plan1-config", str(Path(args.plan1_config).resolve())]

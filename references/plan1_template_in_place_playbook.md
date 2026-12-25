@@ -1,7 +1,7 @@
 # Plan 1 · 原院模板原地无损精改（template-in-place）实操手册
 
 > 适用：手上有同院高质量 DWG/DXF 母图（如南京海辉 `tpl_midship1.dxf` / `tpl_basic3.dxf`）、希望产出“真设计院蓝图”级 CAD 的场景。  
-> 结论先行：**有母图时优先 Plan 1 原地精改，不要从零代码盲画**；无母图时才退回 `scripts/cad/` 的 Shapely 原型兜底。
+> 结论先行：**有母图时优先走 `v5-R2` 真实拓扑重修引擎（`--cad-mode template_topology_fixed`，先由 Plan 1 生成样式/图框底座，再按本船拓扑重绘关键剖面与舱底/舱口/甲板室并跑 `R3V5`）**；不要仅靠“几何保留率 ≥95%”验收，否则会把母图大船的 4 跨双底、双舱口、多余水平桁与单壳内舷行一并带进成品。无母图时退回 `scripts/cad/` 的 Shapely 原型兜底。
 
 ---
 

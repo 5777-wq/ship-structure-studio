@@ -1,4 +1,6 @@
-# Plan 1 / v4 示例：原院模板原地无损精改（用户复验返修版）
+# Plan 1 / v4 与 v5-R2 示例说明：为何从“仅看保留率”升级为“真实拓扑重修”
+
+> **最新推荐（v5-R2）**：v4 仅以“几何保留率 ≥95%”作为硬门禁，导致跨船拓扑硬伤（母图 94.6 m 大船的 4 跨双底、3 道水平桁、双舱口、首尾内舷误留、`±4150` 舱底内舷、`Fr46` 贯舱、旧 `0.85 m` 甲板室等）仍能通过旧门禁。正式交付与新船复用请改用 **`scripts/cad_v5/`（`--cad-mode template_topology_fixed`）+ `reviewers/r3_v5_topology_gate.py`（`R3V5`）**；成品见 [v5_midship_full.png](./v5_midship_full.png)、[v5_basic_full.png](./v5_basic_full.png) 与 [v5_topology_zooms.png](./v5_topology_zooms.png)。下方保留 v4 实测过程作为对比存档。
 
 本轮在同院母图 `tpl_midship1.dxf`（中横剖面图，A1 1:50）+ `tpl_basic3.dxf`（基本结构图，HH-A1 1:80）上**原地无损精改**，产出“真设计院蓝图”级两张图；与 V3.2 纯代码重建形成直观对比。
 

@@ -411,11 +411,11 @@ def build_comparison(params, geo, section):
          "rule_2026": "§8.3.4.2/8.3.4.3：顶列板(0.15D)与底列板(0.2D范围)厚≥舷侧外板+1mm",
          "value_2026": geo["t_inner_top_mm"], "delta_note": f"顶/底列板实取{geo['t_inner_top_mm']:.0f}mm，中间列板{geo['t_inner_mid_mm']:.0f}mm"},
         {"item": "实肋板人孔与抗剪面积", "rule_2009_template": "旧模板仅在实肋板高度按经验开孔，无§8.4.2.4/8.4.2.5量化条款",
-         "value_2009": None, "unit": "mm/cm²",
+         "value_2009": None, "unit": "mm",
          "rule_2026": "§8.4.2.4：h1≤0.65h、上下边距≥max(0.15h,150mm)、纵骨孔≥60mm；§8.4.2.5：A≥10Qy/(CtτeH)",
          "value_2026": 380.0, "delta_note": f"h={geo['h_db_m'] * 1000:g}mm时人孔取380×500，上下边距160mm；端部抗剪面积{A_shear_act_cmp:.1f}cm²≥{A_shear_req_cmp:.2f}cm²"},
         {"item": "等效甲板距 VD 与 W_deck", "rule_2009_template": "旧模板直接用 I/(D−zn)（未计连续舱口围板等效甲板距）",
-         "value_2009": None, "unit": "m / cm²·m",
+         "value_2009": None, "unit": "m",
          "rule_2026": "§8.2.2.2+§2.2.3.6：连续围板计入I，VD=max((zT−zn)(0.9+0.2yT/B), zD−zn)",
          "value_2026": round(section["VD_m"], 4),
          "delta_note": f"VD={section['VD_m']:.4f}m，W_deck(VD)={section['W_deck_VD_cm2m']:.1f} cm²·m；偏保守小于I/(D−zn)={section['W_deck_actual_D']:.1f}"},
@@ -536,7 +536,7 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict):
 
     # ---------------- Sheet 4 ----------------
     ws4["A1"] = "全船中横剖面要素、总纵应力、剪切应力与屈曲校核"; ws4["A1"].font = title_font
-    ws4["A3"] = "一、全船中横剖面纵向连续构件明细（qty_full_ship 已计入全船；F/H/I为真Excel动态公式）"; ws4["A3"].font = bold
+    ws4["A3"] = "一、全船中横剖面纵向连续构件明细（已计入全船双舷数量；面积、静矩与惯性矩由公式自动计算）"; ws4["A3"].font = bold
     headers4 = ["ID", "构件名称", "全船件数", "A总(cm²)", "z(m)", "A·z(cm²·m)",
                 "局部I(cm²·m²)", "平行轴I(cm²·m²)", "I贡献(cm²·m²)", "备注"]
     rows4 = []
@@ -644,8 +644,8 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict):
     for b in out["buckling"]:
         se = b.get("sigma_E_MPa", b.get("tau_E_MPa"))
         sc = b.get("sigma_cr_MPa", b.get("tau_cr_MPa"))
-        req_cr = b.get("required_cr_MPa", b.get("sigma_comp_MPa"))
-        comp = b.get("sigma_comp_MPa", None)
+        comp = b.get("sigma_comp_MPa", b.get("tau_actual_max_MPa", None))
+        req_cr = b.get("required_cr_MPa", comp)
         rows_b.append([b["id"], b["name"], b["clause"], se, sc, comp, req_cr,
                        b.get("ratio"), "PASS" if b["pass"] else "FAIL", b.get("branch", "")])
     end_b = write_table(ws4, r_b + 1, headers_b, rows_b)
@@ -655,7 +655,7 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict):
         ws4.column_dimensions[col].width = w
 
     # ---------------- Sheet 5 ----------------
-    ws5["A1"] = "CCS 2026 与 2009 旧模板主要公式/规定对比（同船同Cb，严禁照抄旧模板）"
+    ws5["A1"] = "CCS 2026 与 2009 旧模板主要公式与规定对比（同船同 Cb）"
     ws5["A1"].font = title_font
     headers5 = ["项目", "2009旧模板/旧指导书", "2009数值", "单位", "CCS 2026 条款与公式",
                 "本船2026计算/实取", "差异说明"]
@@ -669,8 +669,8 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict):
 
     # ---------------- Sheet 1 ----------------
     ws1["A1"] = "宁东湖 282 — CCS《钢质内河船舶建造规范》（2026）结构计算及剖面模数校核"; ws1["A1"].font = title_font
-    ws1["A2"] = "A级航区 满载出港工况；M2 构件计算 + 中横剖面模数/应力/屈曲闭环"
-    ws1["A3"] = "真源：work/ndh282_spec.json (v1.1.0-audited) + output/design1_results.json + CCS 2026 第1/2/8章"
+    ws1["A2"] = "A级航区满载出港工况；全船构件规范选型、中横剖面模数与强度/屈曲校核"
+    ws1["A3"] = "依据：总布置图、型线图及稳性计算书（A 级满载出港）+ CCS《钢质内河船舶建造规范》（2026）第 1 篇第 1/2/8 章"
     ws1["A5"] = "一、主尺度与材料参数"; ws1["A5"].font = bold
     param_rows = [
         ("L (m)", 55.0), ("B (m)", 9.84), ("D (m)", 5.13), ("d (m)", 4.51),
@@ -732,11 +732,44 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict):
 
     os.makedirs(os.path.dirname(OUT_XLSX), exist_ok=True)
     wb.save(OUT_XLSX)
-    return {"sheets": wb.sheetnames, "path": OUT_XLSX,
+    recalc_backend = _recalc_xlsx_cache(OUT_XLSX)
+    return {"sheets": wb.sheetnames, "path": OUT_XLSX, "recalc_backend": recalc_backend,
             "cells": {"cnt2_row": cnt2_row, "cnt3_row": cnt3_row,
                       "zn_row": zn_row, "tot_row": tot_row,
                       "Wb_row": Wb_row, "Wd_row": Wd_row, "I_row": I_row,
                       "stress_rows": stress_rows}}
+
+
+def _recalc_xlsx_cache(xlsx_path):
+    """Recalculate and persist cached formula values via Excel COM (or soffice on PATH)."""
+    import shutil
+    import subprocess
+    import warnings
+    try:
+        import win32com.client
+        xl = win32com.client.DispatchEx("Excel.Application")
+        xl.Visible = False
+        xl.DisplayAlerts = False
+        try:
+            wb_com = xl.Workbooks.Open(str(os.path.abspath(xlsx_path)))
+            xl.CalculateFullRebuild()
+            wb_com.Save()
+            wb_com.Close(SaveChanges=False)
+            return "excel_com"
+        finally:
+            xl.Quit()
+    except Exception as exc:
+        soff = shutil.which("soffice")
+        if soff:
+            try:
+                d = os.path.dirname(os.path.abspath(xlsx_path))
+                subprocess.run([soff, "--headless", "--convert-to", "xlsx", "--outdir", d, xlsx_path], check=False)
+                return "libreoffice"
+            except Exception as exc2:
+                warnings.warn(f"Excel cache recalc failed (COM={exc}; soffice={exc2})")
+                return "none"
+        warnings.warn(f"Excel COM unavailable ({exc}); formula cache values were not persisted.")
+        return "none"
 
 
 def main():

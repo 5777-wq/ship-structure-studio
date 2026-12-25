@@ -65,7 +65,7 @@ def toc_page_indices(texts):
     idx = []
     for i, t in enumerate(texts[:5]):
         nt = norm(t)
-        if "目录" in nt[:80] or ("目录" in nt and "章节与标题" in nt):
+        if "目录" in nt[:40]:
             idx.append(i)
     return idx
 
@@ -102,6 +102,35 @@ def heading_pages(pdf_path: Path, entries):
 
 def update_docx_toc(docx_path: Path, entries, pages):
     doc = docx.Document(str(docx_path))
+    # 优先模式：无框点线制表位目录段落（位于“目 录”与首个 Heading 1 之间）
+    in_toc = False
+    toc_paras = []
+    for p in doc.paragraphs:
+        st_name = (p.style.name if p.style else "") or ""
+        nt = norm(p.text)
+        if not in_toc:
+            if nt == "目录":
+                in_toc = True
+            continue
+        if st_name.startswith("Heading 1"):
+            break
+        if "<w:tab/>" in p._p.xml or "\t" in p.text:
+            toc_paras.append(p)
+    if len(toc_paras) >= len(entries) and len(entries) > 0:
+        for ent, p in zip(entries, toc_paras):
+            if norm(ent["title"]) not in norm(p.text):
+                raise RuntimeError(f"TOC paragraph mismatch: expected {ent['title']!r}, got {p.text!r}")
+            page_s = str(pages[ent["title"]])
+            if p.runs:
+                p.runs[-1].text = page_s
+            else:
+                from docx.shared import Pt
+                r = p.add_run(page_s)
+                r.font.size = Pt(10)
+        doc.save(str(docx_path))
+        return
+
+    # 兼容回退：旧版目录表格
     toc_tbl = None
     for tbl in doc.tables:
         if len(tbl.rows) >= 1 and len(tbl.columns) >= 2:
@@ -111,7 +140,7 @@ def update_docx_toc(docx_path: Path, entries, pages):
                 toc_tbl = tbl
                 break
     if toc_tbl is None:
-        raise RuntimeError(f"TOC table not found in {docx_path}")
+        raise RuntimeError(f"TOC paragraphs/table not found in {docx_path}")
     if len(toc_tbl.rows) < len(entries) + 1:
         raise RuntimeError(f"TOC rows short: {len(toc_tbl.rows)} vs {len(entries)+1}")
     for i, ent in enumerate(entries, start=1):
@@ -135,10 +164,16 @@ def word_export(word, src: Path, dst: Path):
     try:
         d.Repaginate()
         d.ExportAsFixedFormat(str(dst.resolve()), 17)
-        pages = int(d.ComputeStatistics(2))
     finally:
-        d.Close(False)
-    return pages
+        try:
+            d.Close(False)
+        except Exception:
+            pass
+    doc_pdf = pymupdf.open(str(dst))
+    try:
+        return len(doc_pdf)
+    finally:
+        doc_pdf.close()
 
 
 def process_doc(word, cfg):
@@ -191,7 +226,10 @@ def main():
         for cfg in selected:
             process_doc(word, cfg)
     finally:
-        word.Quit()
+        try:
+            word.Quit()
+        except Exception:
+            pass
     print("ALL DONE")
 
 

@@ -928,13 +928,22 @@ def check_dxf_geometry_and_text():
 
 
 def check_terminology():
+    def _rel_disp(p: Path) -> str:
+        try:
+            return str(p.relative_to(ROOT))
+        except ValueError:
+            try:
+                return str(p.relative_to(_OUT_DIR))
+            except ValueError:
+                return str(p)
+
     files = []
     for base in [ROOT / "scripts", ROOT / "reviewers"]:
         if base.exists():
             files += sorted(base.rglob("*.py"))
     out_dir = _OUT_DIR
     if out_dir.exists():
-        files += sorted(out_dir.rglob("*.json"))
+        files += [p for p in sorted(out_dir.rglob("*.json")) if "gates" not in p.relative_to(out_dir).parts]
     hits = []
     correct_hits = 0
     for f in files:
@@ -944,7 +953,7 @@ def check_terminology():
             continue
         c = text.count(FORBIDDEN_TERM)
         if c:
-            hits.append({"file": str(f.relative_to(ROOT)), "count": c})
+            hits.append({"file": _rel_disp(f), "count": c})
         correct_hits += text.count(CORRECT_TERM)
     # 误译词专项扫描（Audit Round 1）：仅扫描 scripts/ 下 .py，避免门禁自身模式串自命中
     mis_patterns = ["平衡误差：位移", "位移 %.4f", "位移误差"]
@@ -958,7 +967,7 @@ def check_terminology():
         for pat in mis_patterns:
             cc = text.count(pat)
             if cc:
-                mis_hits.append({"file": str(f.relative_to(ROOT)), "pattern": pat, "count": cc})
+                mis_hits.append({"file": _rel_disp(f), "pattern": pat, "count": cc})
     plot_src = (ROOT / "scripts" / "calc" / "plot_design1.py").read_text(encoding="utf-8")
     plot_correct_drainage = "平衡误差：排水量" in plot_src
     passed = (len(hits) == 0 and correct_hits > 0 and len(mis_hits) == 0 and plot_correct_drainage)
@@ -966,7 +975,7 @@ def check_terminology():
               "scripts/、reviewers/ 全部 .py 与 output/ 全部 .json 扫描旧指导书错别字须为 0；正确术语‘邦戎曲线’须出现；scripts/ 不得把排水量误写为‘位移’且 plot_design1.py 须包含‘平衡误差：排水量’",
               files_scanned=len(files), forbidden_occurrences=sum(h["count"] for h in hits),
               hits=hits, correct_term_occurrences=correct_hits,
-              mistranslation_scan_files=[str(f.relative_to(ROOT)) for f in script_files],
+              mistranslation_scan_files=[_rel_disp(f) for f in script_files],
               mistranslation_hits=mis_hits, plot_correct_drainage_phrase=plot_correct_drainage)
     return passed
 

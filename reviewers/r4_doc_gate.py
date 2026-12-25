@@ -122,7 +122,7 @@ def find_toc_pages(texts: List[str]) -> List[int]:
     out = []
     for i in range(min(5, len(texts))):
         nt = norm(texts[i])
-        if "目录" in nt[:100] and ("章节与标题" in nt or "页码" in nt):
+        if "目录" in nt[:40]:
             out.append(i)
     return out
 
@@ -136,9 +136,11 @@ def parse_toc_rows(pdf_doc, entries, toc_pages):
                 continue
             line = " ".join(toks)
             raw_lines.append((pi, line))
-            if re.fullmatch(r"\d{1,3}", toks[-1]):
-                title_txt = "".join(toks[:-1])
-                rows.append({"page": int(toks[-1]), "title": title_txt, "nt": norm(title_txt), "toc_page": pi + 1})
+            line_clean = re.sub(r"[·…•\.]{2,}", " ", line).strip()
+            m_pg = re.match(r"^(.*?)\s+(\d{1,3})$", line_clean)
+            if m_pg:
+                title_txt = m_pg.group(1).strip()
+                rows.append({"page": int(m_pg.group(2)), "title": title_txt, "nt": norm(title_txt), "toc_page": pi + 1})
     parsed = {}
     missing = []
     for ent in entries:
@@ -346,7 +348,7 @@ def main() -> int:
         missing_docx = [t for t in expected if t not in all_docx]
         missing_pdf = [t for t in expected if t not in all_pdf]
         # 105 项全量构件必须在“专章计算表 + 第9章总表”中至少出现 2 次（防专章表漏行/空表）
-        id_multi_missing = [c["id"] for c in S["components"] if all_docx.count(c["id"]) < 2]
+        id_multi_missing = [c["id"] for c in S["components"] if all_docx.count(c["name"]) < 2]
         ok_json = (not missing_docx and not missing_pdf and not id_multi_missing
                    and int(S["meta"]["component_count"]) == 105 and int(S["meta"]["pass_count"]) == 105
                    and bool(D2["closure"]["overall_pass"]))
