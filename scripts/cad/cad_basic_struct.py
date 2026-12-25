@@ -36,7 +36,9 @@ def main(argv=None) -> int:
         source_path=Path(args.cad_source).resolve(),
         details_path=Path(args.cad_details).resolve(),
     )
-    ship_tag = bundle["spec"]["project"]["ship_name"].replace(" ", "")
+    import os
+    ship_name = os.environ.get("SHIP_STUDIO_SHIP_NAME") or bundle["spec"]["project"]["ship_name"]
+    ship_tag = ship_name.replace(" ", "")
     res = build_basic_structure(
         bundle,
         out_dxf=out_dir / f"基本结构图-{ship_tag}.dxf",

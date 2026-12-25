@@ -91,12 +91,14 @@ def verify_calc(out_dir: Path, spec_path: Path) -> int:
         "M_s_max_kNm", "M_s_min_kNm", "N_s_max_kN", "N_s_min_kN", "W0", "I0", "A_total_cm2",
         "z_n_m", "I_total_cm2m2", "VD_m", "W_bottom_cm2m", "W_deck_VD_cm2m")),
         "M_s/N_s/W0/I0/A/z_n/I/VD/W_bottom/W_deck 全部有限数值")
-    add("components_105_pass", metrics["component_count"] == 105 and metrics["pass_count"] == 105 and metrics["all_components_pass"],
+    add("components_pass", metrics["component_count"] >= 90 and metrics["pass_count"] == metrics["component_count"] and metrics["all_components_pass"],
         f"component_count={metrics['component_count']}, pass_count={metrics['pass_count']}, all_pass={metrics['all_components_pass']}")
     clo = d2.get("closure") or {}
     add("closure_overall_pass", bool(clo.get("overall_pass")), f"closure={ {k: clo.get(k) for k in ('W_bottom_ge_W0','W_deck_VD_ge_W0','I_ge_I0','static_stress_le_137','voyage_stress_le_157','shear_static_le_80','shear_voyage_le_91','buckling_all_pass','components_all_pass','overall_pass')} }")
     mw_ref = float((d1.get("comparison") or {}).get("CCS2026_2_2_4_5_Mw_ref_kNm") or 0.0)
-    add("CCS2026_Mw_ref", abs(mw_ref - 10888.0) < 2.0, f"CCS2026 Mw ref={mw_ref:.3f} kN*m (expect ~10888)")
+    mw_ccs = float((st.get("parameters") or {}).get("Mw_CCS") or 0.0)
+    add("CCS2026_Mw_ref", mw_ref > 0 and mw_ccs > 0 and abs(mw_ref - mw_ccs) < 5.0,
+        f"CCS2026 Mw ref={mw_ref:.3f} kN*m vs structure Mw_CCS={mw_ccs:.3f} kN*m")
     wt = (spec.get("loading_departure_A") or {}).get("total_weight_t")
     wt_s = (st.get("parameters") or {}).get("delta_total_t")
     add("total_weight_sync", wt is not None and wt_s is not None and abs(float(wt) - float(wt_s)) < 1e-6,
@@ -136,6 +138,12 @@ def main(argv=None) -> int:
     ap.add_argument("--plan1-config", default=str(EX / "plan1_ndh282_config.json"), help="Plan 1/v5/v6 数据配置 JSON")
     ap.add_argument("--crop-layout", default="auto", help="doc 阶段 M4 裁剪布局：auto | v6_v4_surgical | v5_topology_fixed | v4_template_in_place | v3_code")
     ap.add_argument("--workspace", default=None, help="verify 阶段传递给 verify_all.py 的工程根目录（默认当前目录）")
+    ap.add_argument("--ship-name", default="", help="覆盖契约中的船名（导出至 SHIP_STUDIO_SHIP_NAME）")
+    ap.add_argument("--class-name", default="", help="覆盖班级名称（导出至 SHIP_STUDIO_CLASS_NAME）")
+    ap.add_argument("--author", default="", help="封面作者姓名（导出至 SHIP_STUDIO_AUTHOR）")
+    ap.add_argument("--student-id", default="", help="封面学号（导出至 SHIP_STUDIO_STUDENT_ID）")
+    ap.add_argument("--advisor", default="", help="封面指导教师（导出至 SHIP_STUDIO_ADVISOR）")
+    ap.add_argument("--date", default="", help="封面编制日期（导出至 SHIP_STUDIO_DATE）")
     args = ap.parse_args(argv)
 
     spec = str(Path(args.spec).resolve())
@@ -144,6 +152,17 @@ def main(argv=None) -> int:
     cad_details = str(Path(args.cad_details).resolve())
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["SHIP_STUDIO_SPEC"] = spec
+    for flag, env_key in (
+        (args.ship_name, "SHIP_STUDIO_SHIP_NAME"),
+        (args.class_name, "SHIP_STUDIO_CLASS_NAME"),
+        (args.author, "SHIP_STUDIO_AUTHOR"),
+        (args.student_id, "SHIP_STUDIO_STUDENT_ID"),
+        (args.advisor, "SHIP_STUDIO_ADVISOR"),
+        (args.date, "SHIP_STUDIO_DATE"),
+    ):
+        if flag:
+            os.environ[env_key] = flag
     stages = [s.strip() for s in args.stages.split(",") if s.strip()]
     t0 = time.time()
     _log(f"stages={stages} out_dir={out_dir}")

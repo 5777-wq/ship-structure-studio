@@ -17,12 +17,16 @@ if _CLI.out_dir:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from doc_common import (OUT, add_cover, add_equation, add_figure, add_table, add_toc, bullet, cell_text,
-                        finalize, formula, heading, m_delim, m_frac, m_nary, m_r, m_sub, m_sup, num, para,
+                        finalize, formula, get_doc_meta, heading, m_delim, m_frac, m_nary, m_r, m_sub, m_sup, num, para,
                         save_with_toc_sidecar, setup_document, short_comp_id)
 
 D1 = json.load(open(OUT / "design1_results.json", encoding="utf-8"))
 D2 = json.load(open(OUT / "design2_results.json", encoding="utf-8"))
 S = json.load(open(OUT / "structure_components_2026.json", encoding="utf-8"))
+DM = get_doc_meta()
+SHIP_NAME = DM["ship_name"]
+SHIP_TAG = DM["ship_tag"]
+CLASS_NAME = DM["class_name"]
 GEO = D2["design_geometry"]
 PAR = D2["parameters"]
 SEC = D2["section"]
@@ -30,10 +34,12 @@ STRESS = D2["stress"]
 BUCK = D2["buckling"]
 CLOS = D2["closure"]
 GEO1 = S["design_geometry"]
+_N_COMPS = int(S["meta"]["component_count"])
+_N_LONG = int(GEO.get("n_bottom_long_total", 8))
 
-DOCX = OUT / "《总纵强度计算书》-宁东湖282.docx"
-PDF = OUT / "《总纵强度计算书》-宁东湖282.pdf"
-TOC_JSON = OUT / "《总纵强度计算书》-宁东湖282.toc.json"
+DOCX = OUT / f"《总纵强度计算书》-{SHIP_TAG}.docx"
+PDF = OUT / f"《总纵强度计算书》-{SHIP_TAG}.pdf"
+TOC_JSON = OUT / f"《总纵强度计算书》-{SHIP_TAG}.toc.json"
 
 OUTLINE = [
     {"key": "ch1", "level": 1, "title": "第1章 总纵强度校核依据与设计外力"},
@@ -66,10 +72,10 @@ doc = setup_document()
 add_cover(
     doc,
     "《船舶结构设计课程设计（二）》",
-    "“宁东湖 282”船体总纵强度计算书（CCS 2026）",
+    f"“{SHIP_NAME}”船体总纵强度计算书（CCS 2026）",
     "满载出港工况 · 内河 A 级航区 · 全船剖面与屈曲闭环",
     [
-        ("班    级", "船海 1 班"),
+        ("班    级", CLASS_NAME),
         ("航区工况", "内河 A 级航区 · 满载出港工况"),
         ("规范依据", "CCS《钢质内河船舶建造规范》（2026）"),
         ("计算依据", "《船舶结构设计1》总纵外力计算与《结构规范计算书》构件选型"),
@@ -80,15 +86,15 @@ add_toc(doc, OUTLINE)
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[0]["title"], 1)
 heading(doc, OUTLINE[1]["title"], 2)
-para(doc, f"本计算书依据 CCS《钢质内河船舶建造规范》（2026）§2.2 总纵强度与 §8.2 大舱口船舶补充规定，对“宁东湖 282”满载出港工况进行全船总纵弯曲正应力、剪切应力与板格/纵骨屈曲校核。"
+para(doc, f"本计算书依据 CCS《钢质内河船舶建造规范》（2026）§2.2 总纵强度与 §8.2 大舱口船舶补充规定，对“{SHIP_NAME}”满载出港工况进行全船总纵弯曲正应力、剪切应力与板格/纵骨屈曲校核。"
           f"设计外力取自《船舶结构设计1》满载出港静水与波浪载荷计算结果，中横剖面几何、应力与屈曲结果取自《结构规范计算书》构件选型成果；规范基本参数 W0={f(PAR['W0'],2)} cm²·m、I0={f(PAR['I0'],2)} cm²·m²、"
           f"Mw={f(PAR['Mw_CCS'],2)} kN·m、Fw={f(PAR['Fw_CCS_mid'],2)}/{f(PAR['Fw_CCS_env'],2)} kN（中段 KF=0.7 / 包络 KF=1.0）。")
 ext = D1["static_equilibrium"]["load"]["extremes"]
 marg = STRESS["design_margin_105M_110N"]
 rows1 = [
-    ["静水弯矩极值 M_s", "满载出港静水", f(ext["M_kNm"]["max_abs"]["value"], 2), "kN·m", "控制为中垂；x_mid=-3.05 m，等效站 8.891"],
-    ["静水剪力极值 N_s", "满载出港静水", f(ext["N_kN"]["max_abs"]["value"], 2), "kN", "负剪力控制；x_mid=-14.3 m，等效站 4.8"],
-    ["规范波浪附加弯矩 M_w", "§2.2.4.5", f(PAR["Mw_CCS"], 2), "kN·m", f"KM=1.0，Kw={f(PAR['Kw'],5)}，Cb规则截断0.85"],
+    ["静水弯矩极值 M_s", "满载出港静水", f(ext["M_kNm"]["max_abs"]["value"], 2), "kN·m", f"x_mid={f(ext['M_kNm']['max_abs']['x_mid_m'],2)} m，等效站 {f(ext['M_kNm']['max_abs']['station_equiv'],3)}"],
+    ["静水剪力极值 N_s", "满载出港静水", f(ext["N_kN"]["max_abs"]["value"], 2), "kN", f"x_mid={f(ext['N_kN']['max_abs']['x_mid_m'],2)} m，等效站 {f(ext['N_kN']['max_abs']['station_equiv'],3)}"],
+    ["规范波浪附加弯矩 M_w", "§2.2.4.5", f(PAR["Mw_CCS"], 2), "kN·m", f"KM=1.0，Kw={f(PAR['Kw'],5)}，Cb规则截断{f(PAR['Cb_rule'],3)}"],
     ["规范波浪附加剪力 F_w（KF=0.7）", "§2.2.4.6", f(PAR["Fw_CCS_mid"], 2), "kN", "中段剪应力校核用"],
     ["规范波浪附加剪力 F_w（KF=1.0）", "§2.2.4.6", f(PAR["Fw_CCS_env"], 2), "kN", "包络剪应力校核用"],
     ["经验静水参考 M_s,ref", "§2.2.4 参考", f(PAR["Ms_empirical_ref_kNm"], 2), "kN·m", "仅作经验对照，不替代静水实算"],
@@ -116,8 +122,8 @@ para(doc, f"（4）《船舶结构设计1》麦卡尔法未作史密斯修正的
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[3]["title"], 1)
 heading(doc, OUTLINE[4]["title"], 2)
-para(doc, "计入总纵弯曲的纵向连续构件：全船船底板、舭列板、舷顶列板、内底板、内舷板三列板、强力甲板边板与开口外侧甲板条、连续舱口围板+顶缘面板+水平扶强材、中桁材/旁桁材、"
-          "船底纵骨与内底纵骨各 8 根、内外舷侧纵桁/水平桁。左右对称构件计 2 倍，中桁材计 1 倍；两层甲板室、强肋骨、实肋板、横梁等横向构件不计入总纵剖面惯性矩。")
+para(doc, f"计入总纵弯曲的纵向连续构件：全船船底板、舭列板、舷顶列板、内底板、内舷板三列板、强力甲板边板与开口外侧甲板条、连续舱口围板+顶缘面板+水平扶强材、中桁材/旁桁材、"
+          f"船底纵骨与内底纵骨各 {_N_LONG} 根、内外舷侧纵桁/水平桁。左右对称构件计 2 倍，中桁材计 1 倍；两层甲板室、强肋骨、实肋板、横梁等横向构件不计入总纵剖面惯性矩。")
 add_figure(doc, OUT / "review_crops" / "midship_crop_cargo.png", "图2-1 货舱区典型中横剖面（左 Fr51 弱框架 / 右 Fr50 强框架）", width_cm=11.8, max_height_cm=12.5)
 
 heading(doc, OUTLINE[5]["title"], 2)
@@ -186,7 +192,7 @@ add_table(doc, ["剖面指标", "数值", "单位", "说明 / 判定"], stats, [
           aligns=["left", "center", "center", "left"])
 para(doc, f"由 I 与 V_D 得 W_甲板(V_D)=I/V_D={f(SEC['W_deck_VD_cm2m'],2)} cm²·m；W_底=I/z_n={f(SEC['W_bottom_cm2m'],2)} cm²·m；"
           f"两者均不小于 CCS 2026 §2.2.2.1 最小中剖面模数 W0={f(PAR['W0'],2)} cm²·m，且 I={f(SEC['I_total_cm2m2'],2)} ≥ I0={f(PAR['I0'],2)} cm²·m²（裕度 {f(CLOS['margins']['I_over_I0'],3)}）。"
-          f"若沿用旧模板未用 V_D 的 I/(D−z_n)={f(SEC['W_deck_actual_D'],2)} cm²·m，将高估甲板剖面模数约 {f((SEC['W_deck_actual_D']/SEC['W_deck_VD_cm2m']-1)*100,1)}%，本计算书按 2026 规范采用 V_D=4.09648 m。")
+          f"若沿用旧模板未用 V_D 的 I/(D−z_n)={f(SEC['W_deck_actual_D'],2)} cm²·m，将高估甲板剖面模数约 {f((SEC['W_deck_actual_D']/SEC['W_deck_VD_cm2m']-1)*100,1)}%，本计算书按 2026 规范采用 V_D={f(SEC['VD_m'],5)} m。")
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[7]["title"], 1)
@@ -302,11 +308,11 @@ bi = b01["inputs"]
 para(doc, f"强力甲板板格 B01 按 §2.2.5.9+§2.2.5.11 后屈曲校核：t={f(bi['t_mm'],1)} mm，折减后 t_b={f(bi['t_b_mm'],1)} mm，板格 s={f(bi['s_m'],2)} m、l={f(bi['l_m'],2)} m，"
           f"弹性屈曲应力 σ_E={f(b01['sigma_E_MPa'],2)} MPa（≤ReH/2=117.5 MPa，取 σ_cr=σ_E）；C_y=0.75/(l/s+1)={f(bi['Cy_11'],4)}，"
           f"后屈曲平均极限应力 σ_u=(1−2C_y)σ_E+C_y·ReH={f(b01['sigma_u_MPa'],2)} MPa，允许压应力 0.8σ_u={f(b01['governing_allow_MPa'],2)} MPa；"
-          f"工作压应力 σ_comp(z=5.2169 m)={f(b01['sigma_comp_MPa'],2)} MPa，比值 {f(b01['ratio'],4)}≤1，满足要求。")
+          f"工作压应力 σ_comp(z={f(bi['z_m'],4)} m)={f(b01['sigma_comp_MPa'],2)} MPa，比值 {f(b01['ratio'],4)}≤1，满足要求。")
 para(doc, f"其余板格/骨材摘要：舱口围板板格 B02/B03 临界应力 {f(BUCK[1]['sigma_cr_MPa'],2)}/{f(BUCK[2]['sigma_cr_MPa'],2)} MPa，工作应力 {f(BUCK[1]['sigma_comp_MPa'],2)}/{f(BUCK[2]['sigma_comp_MPa'],2)} MPa；"
           f"船底板格 B04、内底板格 B05 临界应力均 {f(BUCK[3]['sigma_cr_MPa'],2)} MPa，工作应力 {f(BUCK[3]['sigma_comp_MPa'],2)}/{f(BUCK[4]['sigma_comp_MPa'],2)} MPa；"
           f"船底纵骨 B06、内底纵骨 B07 临界应力 {f(BUCK[5]['sigma_cr_MPa'],2)}/{f(BUCK[6]['sigma_cr_MPa'],2)} MPa（要求≥{f(BUCK[5].get('required_cr_MPa'),2)}/{f(BUCK[6].get('required_cr_MPa'),2)}）；"
-          f"舷侧/内舷剪切板格 B08/B09 临界剪应力 {f(BUCK[7]['tau_cr_MPa'],2)}/{f(BUCK[8]['tau_cr_MPa'],2)} MPa，工作剪应力 {f(BUCK[7]['tau_actual_max_MPa'],2)} MPa（比值 0.2591/0.2515），均满足要求。")
+          f"舷侧/内舷剪切板格 B08/B09 临界剪应力 {f(BUCK[7]['tau_cr_MPa'],2)}/{f(BUCK[8]['tau_cr_MPa'],2)} MPa，工作剪应力 {f(BUCK[7]['tau_actual_max_MPa'],2)} MPa（比值 {f(BUCK[7]['ratio'],4)}/{f(BUCK[8]['ratio'],4)}），均满足要求。")
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[13]["title"], 1)
@@ -333,16 +339,16 @@ crows = [
     ["静水剪应力 / 80 MPa", f(sh_s["tau_max_MPa"], 2), "80.0", f(mg["tau_static_util"], 4), "满足" if CLOS["shear_static_le_80"] else "不满足"],
     ["航行剪应力 / 91 MPa", f(sh_v["tau_max_MPa"], 2), "91.0", f(mg["tau_voyage_util"], 4), "满足" if CLOS["shear_voyage_le_91"] else "不满足"],
     ["9 项板格/纵骨屈曲", "全部 ≤ 允许值", "全部满足", "—", "满足" if CLOS["buckling_all_pass"] else "不满足"],
-    ["105 项全船构件选型", "全部通过", "全部满足", "—", "满足" if CLOS["components_all_pass"] else "不满足"],
+    [f"{_N_COMPS} 项全船构件选型", "全部通过", "全部满足", "—", "满足" if CLOS["components_all_pass"] else "不满足"],
 ]
 add_table(doc, ["校核项目", "实算/实取", "许用/要求", "裕度/利用率", "判定"], crows, [5.6, 3.1, 2.6, 3.0, 2.3],
           title="表5-2 总纵强度与结构规范综合闭环结论表", font_size=8.2,
           aligns=["left", "center", "center", "center", "center"])
 para(doc, f"综合结论：本船满载出港工况下，最小剖面模数与惯性矩均满足 CCS 2026 §2.2.2 要求（W_底={f(SEC['W_bottom_cm2m'],2)}≥W0={f(PAR['W0'],2)}，W_甲板(V_D)={f(SEC['W_deck_VD_cm2m'],2)}≥W0，I={f(SEC['I_total_cm2m2'],2)}≥I0={f(PAR['I0'],2)}）；"
           f"静水/航行正应力分别 {f(st['sigma_deck_VD_MPa'],2)}/{f(vy['sigma_deck_VD_MPa'],2)} MPa≤137/157 MPa，剪应力 {f(sh_s['tau_max_MPa'],2)}/{f(sh_v['tau_max_MPa'],2)} MPa≤80/91 MPa；"
-          f"B01–B09 共 9 项屈曲校核全部通过；全船 105 项构件规范校核均满足要求。综合校核合格，总纵强度满足规范要求，结构设计可行。")
+          f"B01–B09 共 9 项屈曲校核全部通过；全船 {_N_COMPS} 项构件规范校核均满足要求。综合校核合格，总纵强度满足规范要求，结构设计可行。")
 
-finalize(doc, "《总纵强度计算书》-宁东湖282", "CCS 2026 总纵强度校核")
+finalize(doc, f"《总纵强度计算书》-{SHIP_TAG}", "CCS 2026 总纵强度校核")
 save_with_toc_sidecar(doc, DOCX, TOC_JSON, PDF.name, OUTLINE,
-                      "宁东湖 282 · CCS 2026 船体总纵强度计算书")
+                      f"{SHIP_NAME} · CCS 2026 船体总纵强度计算书")
 print("written", DOCX, "bytes", DOCX.stat().st_size)

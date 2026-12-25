@@ -41,9 +41,23 @@ plt.rcParams["savefig.facecolor"] = "white"
 plt.rcParams["pdf.fonttype"] = 42
 plt.rcParams["ps.fonttype"] = 42
 
-X20 = np.array([-27.5 + i * 2.75 for i in range(21)])
-DL = 2.75
-X_AFT, X_FWD = -30.3, 27.5
+PD = DATA["inputs_lock"]["principal_dims"]
+L_SHIP = float(PD["L_rule_m"])
+B_SHIP = float(PD["B_m"])
+D_SHIP = float(PD["D_m"])
+D_DES = float(PD["d_design_m"])
+CAMBER = float(PD["camber_f_m"])
+K_APP = float(PD["shell_appendage_factor_k"])
+HALF_L = L_SHIP / 2.0
+DL = L_SHIP / 20.0
+SHIP_NAME = str(DATA.get("meta", {}).get("ship") or "船型")
+W_TOTAL = float(DATA["inputs_lock"]["total_weight_t"])
+XG_MID = float(DATA["inputs_lock"]["Xg_mid_m"])
+X20 = np.array([-HALF_L + i * DL for i in range(21)])
+TAIL_INFO = DATA["bonjean_20st"]["tail_overhang"]
+X_AFT = float(TAIL_INFO["x_mid_start_m"])
+X_FWD = HALF_L
+WL_REF = [float(w) for w in DATA["bonjean_20st"].get("waterline_levels_m", []) if float(w) > 0]
 CCS_MW = float(DATA["comparison"]["CCS2026_2_2_4_5_Mw_ref_kNm"])
 STATIC = DATA["static_equilibrium"]
 SEQ = STATIC["equilibrium"]
@@ -55,15 +69,13 @@ COL = {
 
 
 def wave_y(xmid, r, kind):
-    L = 55.0
-    term = (math.pi * r * r / L) * (1.0 - np.cos(4.0 * math.pi * xmid / L))
+    term = (math.pi * r * r / L_SHIP) * (1.0 - np.cos(4.0 * math.pi * xmid / L_SHIP))
     sgn = 1.0 if kind == "hog" else -1.0
-    return sgn * r * np.cos(2.0 * math.pi * xmid / L) + term
+    return sgn * r * np.cos(2.0 * math.pi * xmid / L_SHIP) + term
 
 
 def zaxis(Ta, Tf, x):
-    # Ta 锚定于 AP(x_mid=-27.5 m)，Tf 锚定于 FP(x_mid=+27.5 m)，标距 L=55.0 m；尾悬体按同一直线外延
-    return Ta + (Tf - Ta) * (x + 27.5) / 55.0
+    return Ta + (Tf - Ta) * (x + HALF_L) / L_SHIP
 
 
 def fmt(v, nd=1):
@@ -116,19 +128,21 @@ def make_bonjean():
     curve_area = np.array(bj["curve_area_m2"], dtype=float)
     deck_z = np.array(bj["deck_line_20"]["z_deck_m"], dtype=float)
     deck_cap_z = np.array(bj["deck_line_20"]["z_deck_camber_m"], dtype=float)
-    wl_levels = [0.5, 1.0, 2.0, 3.0, 4.51, 4.62, 5.13]
+    wl_levels = WL_REF
     AREA_SCALE = 0.045  # m per m^2
+    z_top_plot = max(6.75, D_SHIP + CAMBER + 1.45)
 
     fig = plt.figure(figsize=(16.54, 11.69), dpi=200)
     ax = fig.add_axes([0.062, 0.095, 0.862, 0.805])
     ax.set_facecolor("#fffdf6")
-    ax.set_xlim(-34.9, 31.4)
-    ax.set_ylim(0.0, 6.75)
+    x_left_margin = X_AFT - 4.6
+    ax.set_xlim(x_left_margin, X_FWD + 3.9)
+    ax.set_ylim(0.0, z_top_plot)
 
     ax.set_xticks(X20)
     ax.set_xticklabels([str(i) for i in range(21)], fontsize=8.5)
-    ax.xaxis.set_minor_locator(MultipleLocator(0.275))
-    ax.set_yticks(np.arange(0.0, 6.51, 0.5))
+    ax.xaxis.set_minor_locator(MultipleLocator(DL / 10.0))
+    ax.set_yticks(np.arange(0.0, z_top_plot - 0.1, 0.5))
     ax.yaxis.set_minor_locator(MultipleLocator(0.1))
     ax.grid(which="minor", color="#f1c9a8", linewidth=0.32, alpha=0.70, zorder=0)
     ax.grid(which="major", color="#e5a36c", linewidth=0.65, alpha=0.80, zorder=0)
@@ -138,27 +152,23 @@ def make_bonjean():
     ax.spines["bottom"].set_linewidth(1.1)
 
     # transom overhang zone
-    ax.axvspan(-30.3, -27.5, color="#d7e7f5", alpha=0.40, zorder=0.2)
-    ax.axvline(-30.3, color="#315b7d", lw=1.4, ls="-.", zorder=1.0)
-    ax.text(-28.9, 0.16, "尾悬体\n-30.3~-27.5 m\n(浮力另计)", ha="center", va="bottom",
-            fontsize=8.2, color="#1d4868", linespacing=1.25,
-            bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#9bb8d0", alpha=0.90, lw=0.7))
+    if X_AFT < -HALF_L - 1e-6:
+        ax.axvspan(X_AFT, -HALF_L, color="#d7e7f5", alpha=0.40, zorder=0.2)
+        ax.axvline(X_AFT, color="#315b7d", lw=1.4, ls="-.", zorder=1.0)
+        ax.text(0.5 * (X_AFT - HALF_L), 0.16, f"尾悬体\n{X_AFT:.2f}~{-HALF_L:.2f} m\n(浮力另计)", ha="center", va="bottom",
+                fontsize=8.2, color="#1d4868", linespacing=1.25,
+                bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#9bb8d0", alpha=0.90, lw=0.7))
 
     for x in X20:
-        ax.plot([x, x], [0, 6.60], color="#777777", lw=0.45, alpha=0.45, zorder=0.4)
-    # 站号仅保留 X 轴单排刻度，避免与轴标题重复/相撞
+        ax.plot([x, x], [0, z_top_plot - 0.15], color="#777777", lw=0.45, alpha=0.45, zorder=0.4)
 
-    # waterlines: 标签统一放在左侧留白区（x<-30.3），带不透明白底，绝不压尾封板线/曲线
-    label_cfg = {0.5: (0.5 + 0.035, "bottom"), 1.0: (1.0 + 0.035, "bottom"),
-                 2.0: (2.0 + 0.035, "bottom"), 3.0: (3.0 + 0.035, "bottom"),
-                 4.51: (4.51 - 0.105, "top"), 4.62: (4.62 + 0.035, "bottom"),
-                 5.13: (5.13 + 0.035, "bottom")}
     for z in wl_levels:
-        ax.axhline(z, color=COL["wl"], lw=0.9 if z != 4.51 else 1.35,
-                   ls="--" if z != 4.51 else "-.", alpha=0.85, zorder=0.9)
-        yy, va = label_cfg[z]
-        lab = f"WL {z:.2f} m" + (" (设计)" if abs(z - 4.51) < 1e-9 else "")
-        ax.text(-34.55, yy, lab, ha="left", va=va, fontsize=7.1, color="#1e6478",
+        is_des = abs(z - D_DES) < 1e-6
+        ax.axhline(z, color=COL["wl"], lw=0.9 if not is_des else 1.35,
+                   ls="--" if not is_des else "-.", alpha=0.85, zorder=0.9)
+        yy, va = (z - 0.105, "top") if is_des else (z + 0.035, "bottom")
+        lab = f"WL {z:.2f} m" + (" (设计)" if is_des else "")
+        ax.text(x_left_margin + 0.35, yy, lab, ha="left", va=va, fontsize=7.1, color="#1e6478",
                 bbox=dict(boxstyle="round,pad=0.18", fc="#fffdf6", ec="none"), zorder=5)
 
     # Bonjean curves
@@ -180,7 +190,7 @@ def make_bonjean():
     cb.ax.tick_params(labelsize=7.5)
 
     ax.plot(X20, deck_z, color=COL["deck"], lw=2.4, ls="-", zorder=3.2, label="主甲板边线 z_deck(x)")
-    ax.plot(X20, deck_cap_z, color="#7cb342", lw=1.3, ls=":", zorder=3.1, label="含梁拱封顶 z_deck+0.20 m")
+    ax.plot(X20, deck_cap_z, color="#7cb342", lw=1.3, ls=":", zorder=3.1, label=f"含梁拱封顶 z_deck+{CAMBER:.2f} m")
 
     Tf_s, Ta_s = SEQ["Tf_m"], SEQ["Ta_m"]
     xs = np.linspace(X_AFT, X_FWD, 241)
@@ -196,22 +206,22 @@ def make_bonjean():
     ax.plot(xs, z_sag, color=COL["sag_wave"], lw=1.9, ls="-.", zorder=4.1,
             label="中垂波面 r=1.25 m（平衡波轴线）")
 
-    ax.annotate("主甲板边线", xy=(19.25, float(np.interp(19.25, X20, deck_z))),
-                xytext=(21.3, 6.42), fontsize=9, color=COL["deck"],
+    ax.annotate("主甲板边线", xy=(0.7 * HALF_L, float(np.interp(0.7 * HALF_L, X20, deck_z))),
+                xytext=(0.77 * HALF_L, z_top_plot - 0.33), fontsize=9, color=COL["deck"],
                 arrowprops=dict(arrowstyle="->", color=COL["deck"], lw=1.0), zorder=5)
-    ax.annotate("含梁拱满浸封顶（不向空气中线性外推）", xy=(12.0, float(np.interp(12.0, X20, deck_cap_z))),
-                xytext=(7.2, 6.42), fontsize=9, color="#4d7c0f",
+    ax.annotate("含梁拱满浸封顶（不向空气中线性外推）", xy=(0.43 * HALF_L, float(np.interp(0.43 * HALF_L, X20, deck_cap_z))),
+                xytext=(0.26 * HALF_L, z_top_plot - 0.33), fontsize=9, color="#4d7c0f",
                 arrowprops=dict(arrowstyle="->", color="#4d7c0f", lw=1.0), zorder=5)
 
-    # Area scale bar: opaque white box in left blank margin (x<-30.3), clear of all curves/station lines
-    box_x0, box_y0, box_w, box_h = -34.78, 5.80, 4.18, 0.86
+    # Area scale bar: opaque white box in left blank margin
+    box_x0, box_y0, box_w, box_h = x_left_margin + 0.12, z_top_plot - 0.95, 4.18, 0.86
     ax.add_patch(Rectangle((box_x0, box_y0), box_w, box_h, facecolor="white",
                            edgecolor="#9a9a9a", lw=0.75, zorder=8, clip_on=False))
-    ax.text(box_x0 + 0.16, 6.50, "横向面积比例尺", ha="left", va="center",
+    ax.text(box_x0 + 0.16, box_y0 + 0.70, "横向面积比例尺", ha="left", va="center",
             fontsize=7.3, color="#111111", zorder=10)
-    ax.text(box_x0 + 0.16, 6.33, "1 m = 22.22 m²", ha="left", va="center",
+    ax.text(box_x0 + 0.16, box_y0 + 0.53, "1 m = 22.22 m²", ha="left", va="center",
             fontsize=6.6, color="#111111", zorder=10)
-    xb0, zb0 = box_x0 + 0.16, 6.10
+    xb0, zb0 = box_x0 + 0.16, box_y0 + 0.30
     a_ref = 20.0
     ax.plot([xb0, xb0 + AREA_SCALE * a_ref], [zb0, zb0], color="#111111", lw=2.0, zorder=10)
     ax.plot([xb0, xb0], [zb0 - 0.045, zb0 + 0.045], color="#111111", lw=1.0, zorder=10)
@@ -220,13 +230,13 @@ def make_bonjean():
     ax.text(xb0 + AREA_SCALE * a_ref, zb0 - 0.06, "20 m²", ha="center", va="top",
             fontsize=6.2, color="#111111", zorder=10)
 
-    fig.suptitle("宁东湖 282 邦戎曲线图（20 站，含尾悬体 A_ov 说明）", x=0.5, y=0.972,
+    fig.suptitle(f"{SHIP_NAME} 邦戎曲线图（20 站，含尾悬体 A_ov 说明）", x=0.5, y=0.972,
                  fontsize=18, fontweight="bold")
     fig.text(0.5, 0.943,
-             "Lpp = 55.00 m，ΔL = 2.75 m，站号 0(AP)…20(FP)；主尺度 B=9.84 m，D=5.13 m，梁拱 f=0.20 m；"
-             "面积封顶取含梁拱满浸面积；主工况 r=1.25 m（CCS 2026 A级）",
+             f"Lpp = {L_SHIP:.2f} m，ΔL = {DL:.2f} m，站号 0(AP)…20(FP)；主尺度 B={B_SHIP:.2f} m，D={D_SHIP:.2f} m，梁拱 f={CAMBER:.2f} m；"
+             f"面积封顶取含梁拱满浸面积；主工况 r=1.25 m（CCS 2026 A级）",
              ha="center", va="center", fontsize=9.3, color="#333333")
-    ax.set_xlabel("理论站号 i（站距 ΔL = 2.75 m，x_mid = -27.5 + 2.75·i；右侧延伸段为各站邦戎面积 A_i(z)）",
+    ax.set_xlabel(f"理论站号 i（站距 ΔL = {DL:.2f} m，x_mid = {-HALF_L:g} + {DL:.2f}·i；右侧延伸段为各站邦戎面积 A_i(z)）",
                   fontsize=10.0, labelpad=11)
     ax.set_ylabel("垂向坐标 z（m，基线以上；水线高度）", fontsize=10.5)
     handles, labels = ax.get_legend_handles_labels()
@@ -234,8 +244,8 @@ def make_bonjean():
                ncol=4, fontsize=8.6, frameon=True, facecolor="white",
                edgecolor="#bbbbbb", framealpha=0.96, columnspacing=1.2, handlelength=2.4)
     fig.text(0.062, 0.012,
-             "注：1）坐标底图采用 1 号坐标纸毫米风格细网格；2）邦戎曲线面积由静水力计算书 p.2–p.4 的 0–10 站真值经 PCHIP 加密到 20 站；"
-             "3）尾悬体段 -30.3~-27.5 m 在浮力与浮心积分中按 A_ov(x,z) 显式计入，并统一乘以附体系数 k=1.006005；4）波面曲线已按各自 r=1.25 m 平衡波轴线绘制。",
+             f"注：1）坐标底图采用 1 号坐标纸毫米风格细网格；2）邦戎曲线面积由静水力计算书 0–10 站真值经 PCHIP 加密到 20 站；"
+             f"3）尾悬体段 {X_AFT:.2f}~{-HALF_L:.2f} m 在浮力与浮心积分中按 A_ov(x,z) 显式计入，并统一乘以附体系数 k={K_APP:.6f}；4）波面曲线已按各自 r=1.25 m 平衡波轴线绘制。",
              fontsize=7.6, color="#444444")
     fig.savefig(FIGDIR / "bonjean_20st.png", dpi=200)
     fig.savefig(FIGDIR / "bonjean_20st.pdf")
@@ -261,21 +271,21 @@ def make_bonjean():
         t.set_placement((x, y))
         return t
 
-    # DXF 主网格/水线自尾封板 x=-30.3 起画，左侧 x<-30.3 为专用标注留白区
-    for x in np.arange(-30.30, 31.36, 0.275):
-        msp.add_line((x, 0.0), (x, 6.65), dxfattribs={"layer": "GRID", "color": 253})
-    for y in np.arange(0.0, 6.651, 0.05):
-        msp.add_line((-30.30, y), (31.35, y), dxfattribs={"layer": "GRID", "color": 253})
-    for y in [0.5, 1.0, 2.0, 3.0, 4.51, 4.62, 5.13]:
-        msp.add_line((-30.30, y), (31.35, y), dxfattribs={"layer": "WATERLINE", "linetype": "CONTINUOUS"})
-        # 4.51 m 标注置于水线下方，4.62 m 置于上方，其余在上方；全部移至左侧留白 x=-34.6
-        ty = (y - 0.14) if abs(y - 4.51) < 1e-9 else (y + 0.04)
-        add_text(f"WL {y:.2f} m", -34.60, ty, h=0.10, layer="WATERLINE", color=5)
+    # DXF 主网格/水线自尾封板起画，左侧留出专用标注留白区
+    for x in np.arange(X_AFT, X_FWD + 3.86, DL / 10.0):
+        msp.add_line((float(x), 0.0), (float(x), z_top_plot - 0.1), dxfattribs={"layer": "GRID", "color": 253})
+    for y in np.arange(0.0, z_top_plot - 0.09, 0.05):
+        msp.add_line((X_AFT, float(y)), (X_FWD + 3.85, float(y)), dxfattribs={"layer": "GRID", "color": 253})
+    for y in wl_levels:
+        msp.add_line((X_AFT, y), (X_FWD + 3.85, y), dxfattribs={"layer": "WATERLINE", "linetype": "CONTINUOUS"})
+        ty = (y - 0.14) if abs(y - D_DES) < 1e-6 else (y + 0.04)
+        add_text(f"WL {y:.2f} m", x_left_margin + 0.30, ty, h=0.10, layer="WATERLINE", color=5)
     for i, x in enumerate(X20):
-        msp.add_line((x, 0.0), (x, 6.65), dxfattribs={"layer": "STATION", "color": 8})
-        add_text(str(i), x - 0.06, -0.20, h=0.10, layer="STATION", color=7)
-    msp.add_line((-30.3, 0.0), (-30.3, 6.65), dxfattribs={"layer": "TAIL", "color": 9})
-    add_text("尾悬体 -30.3~-27.5 m（浮力另计）", -30.2, 0.10, h=0.11, layer="TAIL", color=9)
+        msp.add_line((float(x), 0.0), (float(x), z_top_plot - 0.1), dxfattribs={"layer": "STATION", "color": 8})
+        add_text(str(i), float(x) - 0.06, -0.20, h=0.10, layer="STATION", color=7)
+    if X_AFT < -HALF_L - 1e-6:
+        msp.add_line((X_AFT, 0.0), (X_AFT, z_top_plot - 0.1), dxfattribs={"layer": "TAIL", "color": 9})
+        add_text(f"尾悬体 {X_AFT:.2f}~{-HALF_L:.2f} m（浮力另计）", X_AFT + 0.1, 0.10, h=0.11, layer="TAIL", color=9)
     for i in range(21):
         pts = [(float(X20[i] + AREA_SCALE * curve_area[i, k]), float(curve_z[k])) for k in range(len(curve_z))]
         msp.add_lwpolyline(pts, dxfattribs={"layer": "BONJEAN", "color": 4})
@@ -284,18 +294,17 @@ def make_bonjean():
     msp.add_lwpolyline([(float(x), float(zaxis(Ta_s, Tf_s, x))) for x in xs], dxfattribs={"layer": "EQ_WL", "color": 1})
     msp.add_lwpolyline([(float(x), float(z)) for x, z in zip(xs, z_hog)], dxfattribs={"layer": "WAVE_HOG", "color": 1})
     msp.add_lwpolyline([(float(x), float(z)) for x, z in zip(xs, z_sag)], dxfattribs={"layer": "WAVE_SAG", "color": 6})
-    # 横向比例尺白框置于左侧留白（x<-30.85），不压任何水线/站线/曲线
-    msp.add_lwpolyline([(-34.75, 5.82), (-30.85, 5.82), (-30.85, 6.62), (-34.75, 6.62)],
+    bx0, by0, bx1 = x_left_margin + 0.15, z_top_plot - 0.93, X_AFT - 0.55
+    msp.add_lwpolyline([(bx0, by0), (bx1, by0), (bx1, by0 + 0.80), (bx0, by0 + 0.80)],
                        close=True, dxfattribs={"layer": "TEXT", "color": 7})
-    add_text("横向面积比例尺", -34.62, 6.45, h=0.11, layer="TEXT")
-    add_text("1 m = 22.22 m2", -34.62, 6.28, h=0.10, layer="TEXT")
-    msp.add_line((-34.62, 6.05), (-34.62 + AREA_SCALE * 20.0, 6.05), dxfattribs={"layer": "TEXT", "color": 7})
-    add_text("0", -34.66, 5.88, h=0.09, layer="TEXT")
-    add_text("20 m2", -34.62 + AREA_SCALE * 20.0 - 0.12, 5.88, h=0.09, layer="TEXT")
-    # 顶部三行标题拉开行距（高度 0.20/0.12/0.12，各相邻 y 间距 > 0.22 m）
-    add_text("宁东湖 282 邦戎曲线图 (20站, DL=2.75m)  CCS 2026 A级 r=1.25m", -34.80, 7.40, h=0.20, layer="TEXT")
-    add_text(f"静水平衡水线 Tf={SEQ['Tf_m']:.3f} Ta={SEQ['Ta_m']:.3f} m; 主甲板边线; 含梁拱封顶", -34.80, 7.08, h=0.12, layer="TEXT")
-    add_text("尾机舱/尾悬体 -30.3~-27.5m; 附体系数 k=1.006005", -34.80, 6.82, h=0.12, layer="TEXT")
+    add_text("横向面积比例尺", bx0 + 0.13, by0 + 0.63, h=0.11, layer="TEXT")
+    add_text("1 m = 22.22 m2", bx0 + 0.13, by0 + 0.46, h=0.10, layer="TEXT")
+    msp.add_line((bx0 + 0.13, by0 + 0.23), (bx0 + 0.13 + AREA_SCALE * 20.0, by0 + 0.23), dxfattribs={"layer": "TEXT", "color": 7})
+    add_text("0", bx0 + 0.09, by0 + 0.06, h=0.09, layer="TEXT")
+    add_text("20 m2", bx0 + 0.13 + AREA_SCALE * 20.0 - 0.12, by0 + 0.06, h=0.09, layer="TEXT")
+    add_text(f"{SHIP_NAME} 邦戎曲线图 (20站, DL={DL:.2f}m)  CCS 2026 A级 r=1.25m", x_left_margin + 0.10, z_top_plot + 0.65, h=0.20, layer="TEXT")
+    add_text(f"静水平衡水线 Tf={SEQ['Tf_m']:.3f} Ta={SEQ['Ta_m']:.3f} m; 主甲板边线; 含梁拱封顶", x_left_margin + 0.10, z_top_plot + 0.33, h=0.12, layer="TEXT")
+    add_text(f"尾机舱/尾悬体 {X_AFT:.2f}~{-HALF_L:.2f}m; 附体系数 k={K_APP:.6f}", x_left_margin + 0.10, z_top_plot + 0.07, h=0.12, layer="TEXT")
     doc.saveas(FIGDIR / "bonjean_20st.dxf")
     print("[plot] bonjean figures written")
 
@@ -345,7 +354,7 @@ def make_table_ax(fig, rect, row_labels, states, colors):
             cell.set_facecolor("#ffffff" if r % 2 else "#f7f9fb")
             if c == 0:
                 cell.set_text_props(fontweight="bold", color=colors[r - 1])
-    ax.set_title("各工况极值汇总（q=W−b 向下为正；中拱为正、中垂为负；位置含距舯 x_mid 与等效站号 i=(x_mid+27.5)/2.75）",
+    ax.set_title(f"各工况极值汇总（q=W−b 向下为正；中拱为正、中垂为负；位置含距舯 x_mid 与等效站号 i=(x_mid+{HALF_L:g})/{DL:.2f}）",
                  fontsize=8.4, pad=4)
     return tbl
 
@@ -375,10 +384,10 @@ def make_qnm_r125():
     for ax in (info_top, info_n, info_m):
         ax.axis("off")
 
-    fig.suptitle("宁东湖 282 满载出港（CCS 2026 A级）r = 1.25 m 主工况：静水 / 中拱 / 中垂总纵载荷·剪力·弯矩对比",
+    fig.suptitle(f"{SHIP_NAME} 满载出港（CCS 2026 A级）r = 1.25 m 主工况：静水 / 中拱 / 中垂总纵载荷·剪力·弯矩对比",
                  x=0.5, y=0.974, fontsize=17.2, fontweight="bold")
     fig.text(0.5, 0.941,
-             "排水量 Δ=2,138.86 t（型体积×k=1.006005），Xg=−0.916 m；q=W−b（向下为正），N=∫q dx，M=∫N dx；中拱 M>0、中垂 M<0；CCS 2026 §2.2.4.5 波浪附加弯矩基准 10,888 kN·m",
+             f"排水量 Δ={W_TOTAL:,.2f} t（型体积×k={K_APP:.6f}），Xg={XG_MID:.3f} m；q=W−b（向下为正），N=∫q dx，M=∫N dx；中拱 M>0、中垂 M<0；CCS 2026 §2.2.4.5 波浪附加弯矩基准 {CCS_MW:,.0f} kN·m",
              ha="center", va="center", fontsize=9.2, color="#333333")
 
     # panel 1
@@ -433,7 +442,7 @@ def make_qnm_r125():
         exm = st["load"]["extremes"]["M_kNm"]["max_abs"]
         add_extreme_marker(ax4, exm["x_mid_m"], exm["value"], col)
 
-    ax4.set_xlim(-31.0, 28.2)
+    ax4.set_xlim(X_AFT - 0.7, X_FWD + 0.7)
     ax4.set_xlabel("距舯纵向坐标 x_mid（m，向首为正）", fontsize=9.8)
     h2, l2 = ax2.get_legend_handles_labels()
     ax2.legend(h2, l2, loc="lower left", ncol=3, fontsize=8.0, framealpha=0.93, borderpad=0.3)
@@ -442,21 +451,21 @@ def make_qnm_r125():
     h4, l4 = ax4.get_legend_handles_labels()
     ax4.legend(h4, l4, loc="lower left", ncol=3, fontsize=8.0, framealpha=0.93, borderpad=0.3)
     for ax in (ax1, ax2, ax3, ax4):
-        ax.set_xlim(-31.0, 28.2)
+        ax.set_xlim(X_AFT - 0.7, X_FWD + 0.7)
         ax.tick_params(labelsize=8.0)
 
     # side info boxes (color coded, wrapped)
     eqh = st_hog["equilibrium"]; eqs = st_sag["equilibrium"]
     add_info_box(info_top, [
         ("【计算参数】", "#111111", 8.3, "bold"),
-        ("• 主尺度 L=55.00 m，B=9.84 m", "#222222", 7.8, "normal"),
-        ("　D=5.13 m；附体系数 k=1.006005", "#222222", 7.8, "normal"),
+        (f"• 主尺度 L={L_SHIP:.2f} m，B={B_SHIP:.2f} m", "#222222", 7.8, "normal"),
+        (f"　D={D_SHIP:.2f} m；附体系数 k={K_APP:.6f}", "#222222", 7.8, "normal"),
         ("• 静水平衡：Tf=%.3f m，Ta=%.3f m" % (SEQ["Tf_m"], SEQ["Ta_m"]), COL["static"], 7.8, "normal"),
         ("• 中拱波轴线：Tf=%.3f，Ta=%.3f m" % (eqh["Tf_axis_m"], eqh["Ta_axis_m"]), COL["hog"], 7.8, "normal"),
         ("• 中垂波轴线：Tf=%.3f，Ta=%.3f m" % (eqs["Tf_axis_m"], eqs["Ta_axis_m"]), COL["sag"], 7.8, "normal"),
-        ("• 坦谷波 λ=L=55 m，h=2r=2.50 m", "#222222", 7.8, "normal"),
-        ("• 中拱超甲板站 7–12，均已按含梁拱", "#222222", 7.8, "normal"),
-        ("　满浸面积封顶截断（不外推空气）", "#222222", 7.8, "normal"),
+        (f"• 坦谷波 λ=L={L_SHIP:.1f} m，h=2r=2.50 m", "#222222", 7.8, "normal"),
+        (f"• 中拱超甲板站：{eqh.get('deck_edge_submerged_stations', [])[:6]}", "#222222", 7.8, "normal"),
+        ("　均已按含梁拱满浸面积封顶截断", "#222222", 7.8, "normal"),
         ("【闭合残差 N / M（%%）】" % (), "#111111", 8.1, "bold"),
         ("• 静水：%.4f / %.4f" % (st_static["load"]["ends"]["shear_closure_pct"], st_static["load"]["ends"]["moment_closure_pct"]), COL["static"], 7.8, "normal"),
         ("• 中拱：%.4f / %.4f" % (st_hog["load"]["ends"]["shear_closure_pct"], st_hog["load"]["ends"]["moment_closure_pct"]), COL["hog"], 7.8, "normal"),
@@ -485,7 +494,7 @@ def make_qnm_r125():
     m_items.append(("【波浪附加弯矩幅值 $|M_w|$】", "#111111", 8.1, "bold"))
     m_items.append(("● 中拱：+%s（%.2f×CCS）" % (fmt(st_hog["load"]["Mw"]["amplitude_kNm"], 1), st_hog["load"]["Mw"]["amplitude_kNm"] / CCS_MW), COL["hog"], 7.8, "normal"))
     m_items.append(("● 中垂：−%s（%.2f×CCS）" % (fmt(st_sag["load"]["Mw"]["amplitude_kNm"], 1), st_sag["load"]["Mw"]["amplitude_kNm"] / CCS_MW), COL["sag"], 7.8, "normal"))
-    m_items.append(("CCS 2026 §2.2.4.5 基准 10,888 kN·m", "#444444", 7.4, "normal"))
+    m_items.append((f"CCS 2026 §2.2.4.5 基准 {CCS_MW:,.0f} kN·m", "#444444", 7.4, "normal"))
     m_items.append(("（未做史密斯修正，略偏高属正常）", "#444444", 7.4, "normal"))
     add_info_box(info_m, m_items, anchor=(0.012, 0.992))
 
@@ -522,10 +531,10 @@ def make_qnm_r250():
     for ax in (iq, inforow, im):
         ax.axis("off")
 
-    fig.suptitle("宁东湖 282 对照工况 r = 2.50 m（指导书旧波高 h=5.0 m）：q / N / M 曲线及与 r = 1.25 m、CCS 2026 Mw 对照",
+    fig.suptitle(f"{SHIP_NAME} 对照工况 r = 2.50 m（指导书旧波高 h=5.0 m）：q / N / M 曲线及与 r = 1.25 m、CCS 2026 Mw 对照",
                  x=0.5, y=0.974, fontsize=16.4, fontweight="bold")
     fig.text(0.5, 0.943,
-             "粗实/粗点划线 = r=2.50 m 中拱/中垂；细虚线 = r=1.25 m 主工况（CCS 2026 A级）参考；全部工况含尾悬体与 k=1.006005，并按含梁拱甲板面积封顶截断",
+             f"粗实/粗点划线 = r=2.50 m 中拱/中垂；细虚线 = r=1.25 m 主工况（CCS 2026 A级）参考；全部工况含尾悬体与 k={K_APP:.6f}，并按含梁拱甲板面积封顶截断",
              ha="center", va="center", fontsize=9.0, color="#333333")
 
     # q panel
@@ -584,8 +593,8 @@ def make_qnm_r250():
     for b, a in zip(bars, alphas):
         b.set_alpha(a)
     axb.axhline(0, color="#333333", lw=0.9)
-    axb.axhline(CCS_MW, color="#d94801", lw=1.6, ls="--", label="CCS 2026 基准 +10,888 kN·m")
-    axb.axhline(-CCS_MW, color="#d94801", lw=1.2, ls=":", label="−10,888 kN·m")
+    axb.axhline(CCS_MW, color="#d94801", lw=1.6, ls="--", label=f"CCS 2026 基准 +{CCS_MW:,.0f} kN·m")
+    axb.axhline(-CCS_MW, color="#d94801", lw=1.2, ls=":", label=f"−{CCS_MW:,.0f} kN·m")
     vmax = max(abs(v) for v in vals)
     for i, v in enumerate(vals):
         ytxt = v + (0.07 * vmax if v >= 0 else -0.07 * vmax)
@@ -597,24 +606,24 @@ def make_qnm_r250():
     axb.set_ylim(-vmax * 1.55, vmax * 1.58)
     axb.set_xlim(-0.65, 3.65)
     axb.grid(axis="y", color="#cccccc", lw=0.6, alpha=0.7)
-    axb.set_title("④ 波浪附加弯矩幅值 $|M_w|=|M_{total}-M_{static}|$ 与 r=1.25 m、CCS 2026 §2.2.4.5 基准 10,888 kN·m 量化对照",
+    axb.set_title(f"④ 波浪附加弯矩幅值 $|M_w|=|M_{{total}}-M_{{static}}|$ 与 r=1.25 m、CCS 2026 §2.2.4.5 基准 {CCS_MW:,.0f} kN·m 量化对照",
                   loc="left", fontsize=10.5, fontweight="bold", pad=5)
     axb.legend(loc="upper right", fontsize=7.7, framealpha=0.93, borderpad=0.3)
     axb.tick_params(labelsize=8.0)
     axm.set_xlabel("距舯纵向坐标 x_mid（m，向首为正）", fontsize=9.8)
     for ax in (axq, axn, axm):
-        ax.set_xlim(-31.0, 28.2)
+        ax.set_xlim(X_AFT - 0.7, X_FWD + 0.7)
         ax.tick_params(labelsize=8.0)
 
     # right info boxes
     eqh, eqs = h250["equilibrium"], s250["equilibrium"]
     add_info_box(iq, [
         ("【r=2.50 m 对照工况】", "#111111", 8.2, "bold"),
-        ("• 坦谷波 λ=L=55 m，h=5.0 m", "#222222", 7.7, "normal"),
+        (f"• 坦谷波 λ=L={L_SHIP:.1f} m，h=5.0 m", "#222222", 7.7, "normal"),
         ("• 主工况 r=1.25 m（CCS 2026 A级）", "#222222", 7.7, "normal"),
-        ("• r=2.50 中拱：站 5–14 超甲板", COL["hog"], 7.7, "normal"),
+        (f"• r=2.50 中拱超甲板 {len(eqh.get('deck_edge_submerged_stations', []))} 站", COL["hog"], 7.7, "normal"),
         ("　均按含梁拱满浸面积封顶", COL["hog"], 7.6, "normal"),
-        ("• r=2.50 中垂：站 0–4、16–20 封顶", COL["sag"], 7.7, "normal"),
+        (f"• r=2.50 中垂超甲板 {len(eqs.get('deck_edge_submerged_stations', []))} 站", COL["sag"], 7.7, "normal"),
         ("• 中拱波轴线 Tf=%.3f，Ta=%.3f m" % (eqh["Tf_axis_m"], eqh["Ta_axis_m"]), COL["hog"], 7.7, "normal"),
         ("• 中垂波轴线 Tf=%.3f，Ta=%.3f m" % (eqs["Tf_axis_m"], eqs["Ta_axis_m"]), COL["sag"], 7.7, "normal"),
         ("• 平衡误差：排水量 %.4f%% / %.4f%%" % (eqh["disp_err_pct"], eqs["disp_err_pct"]), "#222222", 7.7, "normal"),
@@ -652,7 +661,7 @@ def make_qnm_r250():
 
     fig.text(0.064, 0.012,
              "注：r=2.50 m 下大量站位波面高于主甲板边线，浸水面积在含梁拱满浸面积处封顶截断，绝不向空气中线性外推；"
-             "本图未做史密斯修正，按教材说明波浪附加弯矩较规范值偏高属正常；CCS 2026 §2.2.4.5 基准取 10,888 kN·m（a_w=1.0，Cb截断0.85）。",
+             f"本图未做史密斯修正，按教材说明波浪附加弯矩较规范值偏高属正常；CCS 2026 §2.2.4.5 基准取 {CCS_MW:,.0f} kN·m（a_w=1.0，Cb截断{float(PD['Cb_rule_clamped']):g}）。",
              fontsize=7.5, color="#444444")
     fig.savefig(FIGDIR / "qnm_r250_compare.png", dpi=200)
     fig.savefig(FIGDIR / "qnm_r250_compare.pdf")

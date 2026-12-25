@@ -1,0 +1,282 @@
+{
+  "schema_version": "1.1.0-audited",
+  "audit_meta": {
+    "audited_date": "2026-12-25",
+    "auditor_note": "Extracted from official 宁高翔16（船海4班）稳性/静水力/舱容 PDFs for dual-ship reproducibility verification."
+  },
+  "project": {
+    "course": "船舶结构设计课程设计（船舶结构设计1 + 船舶结构设计2）",
+    "class_name": "船海 4 班",
+    "ship_name": "宁高翔 16",
+    "ship_type": "钢质内河双底双舷大舱口干散货船（尾机型、隧道船型双桨）",
+    "designer_ref": "南京海辉船舶工程设计有限公司（2013-12）",
+    "drawing_no_ref": {
+      "ga_lines": "HH4973",
+      "hydrostatics": "HH4973-101-04JS"
+    },
+    "rule_basis": "CCS《钢质内河船舶建造规范》（2026）第1篇第1/2/8章（引用6.6.5.1）",
+    "navigation_zone": "A级航区",
+    "load_case": "满载出港工况（唯一必做）",
+    "deliverables_scope": "设计1全套 + 设计2全套（离线计算 + V3 代码 DXF + DOCX 计算书验证）",
+    "terminology_lock": {
+      "bonjean_cn": "邦戎曲线（统一规范术语）"
+    }
+  },
+  "principal_dims": {
+    "LOA_m": 66.35,
+    "LPP_m": 62.3,
+    "L_rule_m": 62.3,
+    "Lwl_m": 65.9,
+    "aft_overhang_m": 3.6,
+    "fwd_overhang_wl5_m": 0.0,
+    "fwd_overhang_deck_m": 0.45,
+    "B_m": 11.68,
+    "D_m": 5.41,
+    "d_design_m": 4.72,
+    "d_B_ref_m": 4.72,
+    "camber_f_m": 0.2,
+    "Cb_actual": 0.847,
+    "Cb_rule_clamped": 0.847,
+    "Cw": 0.972,
+    "Cm": 0.981,
+    "Cp": 0.863,
+    "freeboard_m": 0.69,
+    "speed_kmh": 12.0,
+    "water_density_t_m3": 1.0,
+    "g_m_s2": 9.81,
+    "shell_appendage_factor_k": 1.006
+  },
+  "material": {
+    "steel_grade": "CCS 一般强度船体结构钢（A/B级，ReH=235 N/mm²）",
+    "ReH_MPa": 235.0,
+    "K_factor": 1.0,
+    "E_MPa": 206000.0,
+    "poisson": 0.3,
+    "source_status": "assumed_scientific_default"
+  },
+  "frame_system": {
+    "origin_note": "Fr 0 = AP (x_AP=0.0 m, x_mid=-31.15 m); Fr 18..20 积水舱 (10.80..12.00 m)",
+    "zones": [
+      {
+        "name": "aft_er",
+        "fr_start": 0,
+        "fr_end": 18,
+        "spacing_mm": 600,
+        "x_start_m": 0.0,
+        "x_end_m": 10.8
+      },
+      {
+        "name": "cargo_hold_db",
+        "fr_start": 18,
+        "fr_end": 80,
+        "spacing_mm": 600,
+        "x_start_m": 10.8,
+        "x_end_m": 48.0
+      },
+      {
+        "name": "fore_peak",
+        "fr_start": 80,
+        "fr_end": 104,
+        "spacing_mm": 600,
+        "x_start_m": 48.0,
+        "x_end_m": 62.4
+      }
+    ],
+    "framing_type": {
+      "system_name": "混合骨架式（货舱区双底纵骨架式，舷侧与甲板横骨架式，首尾及机舱横骨架式）"
+    }
+  },
+  "compartments_from_ga": [
+    {
+      "name": "舵机舱",
+      "fr_start": -6,
+      "fr_end": 0,
+      "x_start_m": -3.6,
+      "x_end_m": 0.0,
+      "note": "舱容书艉尖舱长3.60m"
+    },
+    {
+      "name": "燃油舱",
+      "fr_start": 0,
+      "fr_end": 2,
+      "x_start_m": 0.0,
+      "x_end_m": 1.5,
+      "note": "舱容书L1=-31.15, L2=-29.65"
+    },
+    {
+      "name": "机舱",
+      "fr_start": 0,
+      "fr_end": 18,
+      "x_start_m": 0.0,
+      "x_end_m": 10.8,
+      "note": "舱容书推导至积水舱后壁"
+    },
+    {
+      "name": "积水舱",
+      "fr_start": 18,
+      "fr_end": 20,
+      "x_start_m": 10.8,
+      "x_end_m": 12.0,
+      "note": "舱容书L1=-20.35, L2=-19.15, 宽8.98m"
+    },
+    {
+      "name": "货舱（主舱底区）",
+      "fr_start": 20,
+      "fr_end": 80,
+      "x_start_m": 12.0,
+      "x_end_m": 48.0,
+      "note": "估算总长36.0m（基于货物Xg=-1.50与积水舱前壁推导），净宽8.98m"
+    },
+    {
+      "name": "前空舱",
+      "fr_start": 80,
+      "fr_end": 95,
+      "x_start_m": 48.0,
+      "x_end_m": 57.0
+    },
+    {
+      "name": "首尖舱",
+      "fr_start": 95,
+      "fr_end": 104,
+      "x_start_m": 57.0,
+      "x_end_m": 62.3,
+      "note": "舱容书L1=25.850（x_AP=57.0m）"
+    }
+  ],
+  "wing_tank_bays_fr": [
+    [
+      20,
+      32
+    ],
+    [
+      32,
+      48
+    ],
+    [
+      48,
+      64
+    ],
+    [
+      64,
+      80
+    ]
+  ],
+  "structural_geometry": {
+    "inner_hull_half_breadth_m": 4.49,
+    "cargo_hold_breadth_m": 8.98,
+    "wing_tank_width_m": 1.35,
+    "hatch_opening_width_m": 8.98,
+    "hatch_coaming_straight_len_m": 34.2,
+    "hatch_coaming_height_m": 1.0,
+    "hatch_corner_radius_m": 0.9,
+    "bilge_radius_m": 0.8,
+    "db_height_original_ship_mm": 700,
+    "db_height_design_mm": 750,
+    "t_deck_design_mm": 14.0,
+    "wing_stringer_height_ga_mm": 3200,
+    "sheerstrake_acts_as_fender": false,
+    "deckhouse": {
+      "tiers": 2,
+      "tier1_living": {
+        "fr_start": 2,
+        "fr_end": 18,
+        "x_start_m": 1.2,
+        "x_end_m": 10.8,
+        "height_m": 2.2,
+        "Nt_above": 1
+      },
+      "tier2_wheelhouse": {
+        "height_m": 2.45,
+        "Nt_above": 0
+      },
+      "source_status": "estimated_from_ga_scale"
+    },
+    "source_status": "inner_hull_half_breadth_m=4.49 verified from 舱容曲线计算书.pdf; bilge_radius/deckhouse/db_height estimated"
+  },
+  "machinery_and_equipment": {
+    "propeller_type": "双桨（隧道船型）",
+    "shaft_y_offset_m": 2.92,
+    "main_engine_power_Ne_kW": 550,
+    "rudder_area_A_m2": 4.2,
+    "max_calc_speed_kmh": 12.0,
+    "source_status": "estimated_from_ship_size"
+  },
+  "loading_departure_A": {
+    "note": "来源：宁高翔16 完整稳性计算书.pdf p.5；纵向原点在舯0，向首为正，向尾为负",
+    "items": [
+      {
+        "name": "空船",
+        "weight_t": 568.867,
+        "KG_m": 3.65,
+        "Xg_mid_m": -1.2
+      },
+      {
+        "name": "船员及行李",
+        "weight_t": 2.0,
+        "KG_m": 6.6,
+        "Xg_mid_m": -22.0
+      },
+      {
+        "name": "备品",
+        "weight_t": 15.0,
+        "KG_m": 6.8,
+        "Xg_mid_m": -26.5
+      },
+      {
+        "name": "货物",
+        "weight_t": 2100.0,
+        "KG_m": 2.6,
+        "Xg_mid_m": -1.5
+      },
+      {
+        "name": "货物水份10%",
+        "weight_t": 210.0,
+        "KG_m": 2.6,
+        "Xg_mid_m": -1.5
+      },
+      {
+        "name": "淡水",
+        "weight_t": 5.4,
+        "KG_m": 11.5,
+        "Xg_mid_m": -27.0
+      },
+      {
+        "name": "燃油",
+        "weight_t": 25.0,
+        "KG_m": 5.25,
+        "Xg_mid_m": -30.4
+      }
+    ],
+    "total_weight_t": 2926.267,
+    "KG_total_m": 2.867,
+    "Xg_mid_total_m": -1.878,
+    "Xg_from_AP_m": 29.272,
+    "wedge_bulk_cargo_t": 570.0,
+    "hydro_ref_design": {
+      "V_m3": 2908.814,
+      "DISk_t": 2926.267,
+      "d_m": 4.72,
+      "Tf_m": 4.458,
+      "Ta_m": 4.939,
+      "Zb_m": 2.531,
+      "Xb_mid_m": -1.278,
+      "Aw_m2": 707.391,
+      "Xf_mid_m": -2.791,
+      "TPC_t_cm": 7.074,
+      "MTC_tm_cm": 36.47,
+      "Zm_m": 4.993,
+      "Zml_m": 80.642,
+      "GM1_m": 2.123
+    }
+  },
+  "design_switches": {
+    "wave_half_height_primary_m": 1.25,
+    "wave_half_height_appendix_compare_m": 2.5,
+    "wave_length_m": 62.3,
+    "wave_type": "坦谷波（余弦级数展开式）",
+    "bulk_stowage_factor_v_m3_t": 0.65,
+    "bulk_repose_angle_deg": 37,
+    "include_r250_comparison_appendix": true,
+    "include_2009_vs_2026_rule_comparison": true
+  }
+}

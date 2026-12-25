@@ -46,7 +46,13 @@ D = float(dims["D_m"])
 CAMBER = float(dims["camber_f_m"])
 WAVE_R_PRIMARY = float(spec["design_switches"]["wave_half_height_primary_m"])
 WAVE_R_COMPARE = float(spec["design_switches"]["wave_half_height_appendix_compare_m"])
-CCS_MW_REF = 10888.0
+CB_RULE = float(dims["Cb_rule_clamped"])
+D_DESIGN = float(dims["d_design_m"])
+HALF_L = L / 2.0
+LWL = float(dims.get("Lwl_m", L))
+_KW_CCS = (36.9 * L / D - 1.02 * (B / D) * L - 6.33 * L + 2420.0) * 1e-4
+CCS_MW_EXACT = 1.0 * 1.0 * _KW_CCS * L * L * B * (CB_RULE + 0.7)
+CCS_MW_REF = float(round(CCS_MW_EXACT))
 WGHT = spec["loading_departure_A"]
 W_TOTAL = float(WGHT["total_weight_t"])
 XG_TOTAL = float(WGHT["Xg_mid_total_m"])
@@ -55,13 +61,28 @@ V_REQ = W_TOTAL / (RHO * K_APP)  # 型体积目标（m3），已含附体系数
 offsets = ref["offsets"]
 bonjean_ref = ref["bonjean_pdf_0_to_10"]
 XS_REF = np.array([float(offsets["stations_x_mid_m"][str(i)]) for i in range(11)])
-WL_REF = [0.0, 0.5, 1.0, 2.0, 3.0, 4.51, 4.62, 5.13]
-Z_TRANSOM = float(offsets["stations_x_mid_m"]["transom"])   # -30.3
-X_AFT = Z_TRANSOM
-X_FWD = XS_REF[-1]                                       # +27.5
+if offsets.get("waterlines_z_m"):
+    WL_REF = [float(v) for v in offsets["waterlines_z_m"]]
+else:
+    _wls = set()
+    for _st in range(11):
+        for _k in bonjean_ref.get(str(_st), {}):
+            try:
+                _wls.add(float(_k))
+            except ValueError:
+                pass
+    WL_REF = sorted(_wls)
+Z_TRANSOM = float(offsets["stations_x_mid_m"].get("transom", XS_REF[0]))
+TAIL_LEN = max(0.0, float(XS_REF[0] - Z_TRANSOM))
+X_AFT = Z_TRANSOM if TAIL_LEN > 1e-6 else float(XS_REF[0])
+X_FWD = float(XS_REF[-1])
 HULL_LEN = X_FWD - X_AFT
-X20 = np.array([-27.5 + i * DL for i in range(21)])       # 20 站，i=0..20
+X20 = np.array([-HALF_L + i * DL for i in range(21)])       # 20 站，i=0..20
 I20 = np.arange(21, dtype=float)
+HYDRO_REF = WGHT.get("hydro_ref_design") or WGHT.get("hydro_ref_T451") or {}
+TF_INIT = float(HYDRO_REF.get("Tf_m", D_DESIGN - 0.1))
+TA_INIT = float(HYDRO_REF.get("Ta_m", D_DESIGN + 0.1))
+SHIP_NAME = spec.get("project", {}).get("ship_name", "NDH282")
 
 STATIONS_DECK = np.array([float(offsets["main_deck_z_m"][str(i)]) for i in range(11)])
 STATIONS_LOW = np.array([float(offsets["lowest_point_z_m"][str(i)]) for i in range(11)])
@@ -142,9 +163,40 @@ def station_area_single(i, z):
     return out
 
 
-# --- 尾悬体（transom, x_mid=-30.3）端面：半宽按给定型值线性积分 ---
-TR_Z = np.array([3.80, 4.51, 4.62, 5.13, 5.595], dtype=float)
-TR_HALF = np.array([0.0, 3.20, 3.40, 3.785, 3.945], dtype=float)
+# --- 尾悬体（transom）端面：从型值表动态读取半宽并线性积分 ---
+def _build_transom_profile():
+    if TAIL_LEN <= 1e-6 or offsets["lowest_point_z_m"].get("transom") is None:
+        return np.array([0.0, 1.0], dtype=float), np.array([0.0, 0.0], dtype=float)
+    z_low_tr = float(offsets["lowest_point_z_m"]["transom"])
+    pts_tr = [(z_low_tr, 0.0)]
+    hb_by_wl = offsets.get("half_breadth_by_wl") or {}
+    for wl in WL_REF:
+        key = str(wl)
+        row = hb_by_wl.get(key)
+        if row is None:
+            for k2, v2 in hb_by_wl.items():
+                try:
+                    if abs(float(k2) - wl) < 1e-6:
+                        row = v2
+                        break
+                except ValueError:
+                    pass
+        if row is not None and row.get("transom") is not None and wl > z_low_tr + 1e-9:
+            pts_tr.append((float(wl), float(row["transom"])))
+    if offsets["main_deck_z_m"].get("transom") is not None and offsets["main_deck_half_breadth_m"].get("transom") is not None:
+        pts_tr.append((float(offsets["main_deck_z_m"]["transom"]), float(offsets["main_deck_half_breadth_m"]["transom"])))
+    pts_tr.sort()
+    zz, yy = [], []
+    for z, y in pts_tr:
+        if zz and abs(z - zz[-1]) < 1e-9:
+            yy[-1] = y
+        else:
+            zz.append(z)
+            yy.append(y)
+    return np.array(zz, dtype=float), np.array(yy, dtype=float)
+
+
+TR_Z, TR_HALF = _build_transom_profile()
 TR_AREA = np.zeros_like(TR_Z)
 for j in range(len(TR_Z) - 1):
     dz = TR_Z[j + 1] - TR_Z[j]
@@ -157,6 +209,8 @@ TR_Z_CAP = float(TR_Z[-1] + CAMBER)
 def A_transom(z):
     z = np.asarray(z, dtype=float)
     out = np.zeros_like(z)
+    if TAIL_LEN <= 1e-6 or len(TR_Z) < 2:
+        return out
     for j in range(len(TR_Z) - 1):
         z0, z1 = TR_Z[j], TR_Z[j + 1]
         y0, y1 = TR_HALF[j], TR_HALF[j + 1]
@@ -166,8 +220,9 @@ def A_transom(z):
             slope = (y1 - y0) / (z1 - z0)
             y_at = y0 + slope * dz
             out[m] = TR_AREA[j] + (y0 + y_at) * dz
-    m2 = (z > TR_Z[-1]) & (z < TR_Z_CAP)
-    out[m2] = TR_A_DECK + (TR_A_CAMBER - TR_A_DECK) * (z[m2] - TR_Z[-1]) / CAMBER
+    if CAMBER > 1e-9:
+        m2 = (z > TR_Z[-1]) & (z < TR_Z_CAP)
+        out[m2] = TR_A_DECK + (TR_A_CAMBER - TR_A_DECK) * (z[m2] - TR_Z[-1]) / CAMBER
     out[z >= TR_Z_CAP] = TR_A_CAMBER
     return out
 
@@ -296,7 +351,8 @@ def build_bonjean_validation():
 # 3. 20 站邦戎表与尾悬体记录
 # ---------------------------------------------------------------------------
 def build_bonjean_20():
-    curve_z = np.round(np.arange(0.0, 6.501, 0.1), 3)
+    z_top = max(6.501, D + CAMBER + 1.2)
+    curve_z = np.round(np.arange(0.0, z_top, 0.1), 3)
     curve_area = []
     rows_levels = {f"{wl:g}": [] for wl in WL_REF}
     deck_z_20 = np.zeros(21)
@@ -325,7 +381,7 @@ def build_bonjean_20():
         camber_area_20[i] = a_camber
         low_z_20[i] = zl
         stations_out.append({
-            "i": i, "x_mid_m": rnd(x, 6), "x_from_AP_m": rnd(x + 27.5, 6),
+            "i": i, "x_mid_m": rnd(x, 6), "x_from_AP_m": rnd(x + HALF_L, 6),
             "lowest_z_m": rnd(max(zl, 0.0), 5),
             "main_deck_z_m": rnd(zd, 5),
             "deck_camber_top_z_m": rnd(zmax, 5),
@@ -334,24 +390,30 @@ def build_bonjean_20():
         })
     # transom records
     tr_wl = {}
-    for wl in [4.51, 4.62, 5.13]:
+    for wl in [w for w in WL_REF if w >= max(D_DESIGN - 0.5, 0.0)]:
         tr_wl[f"{wl:g}"] = {"z_m": wl, "area_m2": rnd(float(A_transom(wl)), 6)}
-    # tail overhang volume at T=4.51 (level) for transparency
-    x_t = np.linspace(X_AFT, XS_REF[0], 201)
-    z_t = np.full_like(x_t, 4.51)
-    A_t = A_total_vec(x_t, z_t)
-    V_tail_451 = float(np.trapezoid(A_t, x_t))
-    M_tail_451 = float(np.trapezoid(A_t * x_t, x_t))
+    if TAIL_LEN > 1e-6:
+        x_t = np.linspace(X_AFT, XS_REF[0], 201)
+        z_t = np.full_like(x_t, D_DESIGN)
+        A_t = A_total_vec(x_t, z_t)
+        V_tail_des = float(np.trapezoid(A_t, x_t))
+        M_tail_des = float(np.trapezoid(A_t * x_t, x_t))
+        lcb_tail_des = (M_tail_des / V_tail_des) if abs(V_tail_des) > 1e-9 else X_AFT
+    else:
+        V_tail_des, lcb_tail_des = 0.0, float(XS_REF[0])
+    hb_tbl = {f"{z:.3f}".rstrip("0").rstrip(".") if "." in f"{z:.3f}" else str(z): rnd(y, 4) for z, y in zip(TR_Z, TR_HALF)}
     tail = {
-        "x_mid_start_m": X_AFT, "x_mid_end_m": float(XS_REF[0]), "length_m": 2.8,
-        "model": "A_ov(x,z) = (1-t)*A_transom(z) + t*A_0(z), t=(x+30.3)/2.8；尾封板半宽按型值表线性积分",
+        "x_mid_start_m": X_AFT, "x_mid_end_m": float(XS_REF[0]), "length_m": rnd(TAIL_LEN, 4),
+        "model": f"A_ov(x,z) = (1-t)*A_transom(z) + t*A_0(z), t=(x-({X_AFT:g}))/{TAIL_LEN:g}；尾封板半宽按型值表线性积分" if TAIL_LEN > 1e-6 else "无尾悬体",
         "transom_section": {
-            "z_lowest_m": 3.80, "z_main_deck_m": 5.595, "half_breadth_table": {"3.80": 0.0, "4.51": 3.2, "4.62": 3.4, "5.13": 3.785, "5.595": 3.945},
+            "z_lowest_m": rnd(float(TR_Z[0]), 4), "z_main_deck_m": rnd(float(TR_Z[-1]), 4),
+            "half_breadth_table": hb_tbl,
             "area_at_waterlines_m2": tr_wl,
             "area_at_main_deck_m2": rnd(TR_A_DECK, 6), "area_with_camber_cap_m2": rnd(TR_A_CAMBER, 6),
             "camber_cap_z_m": rnd(TR_Z_CAP, 5),
         },
-        "at_T451_volume_m3": rnd(V_tail_451, 6), "at_T451_lcb_mid_m": rnd(M_tail_451 / V_tail_451, 6),
+        "at_T451_volume_m3": rnd(V_tail_des, 6), "at_T451_lcb_mid_m": rnd(lcb_tail_des, 6),
+        "at_Tdesign_m": D_DESIGN,
         "note": "0..20 站主体型体积与含尾悬体总体积在 equilibrium 中分别记录",
     }
     return {
@@ -365,25 +427,36 @@ def build_bonjean_20():
                          "area_deck_m2": [rnd(v, 6) for v in deck_area_20],
                          "area_camber_cap_m2": [rnd(v, 6) for v in camber_area_20]},
         "tail_overhang": tail,
-        "deck_capping_rule": "z > z_deck + camber 时面积封顶为含梁拱的满浸面积 with_camber；z_deck < z <= z_deck+0.2 按甲板梁拱段面积过渡，绝不向空气中线性外推。",
+        "deck_capping_rule": f"z > z_deck + camber 时面积封顶为含梁拱的满浸面积 with_camber；z_deck < z <= z_deck+{CAMBER:.2f} 按甲板梁拱段面积过渡，绝不向空气中线性外推。",
     }
 
 
 # ---------------------------------------------------------------------------
-# 4. 纵向重量分布 W(x)
+# 4. 纵向重量分布 W(x)（由 spec 装载项与分舱动态派生）
 # ---------------------------------------------------------------------------
-EMPTY_W = 496.960
-EMPTY_XG = -0.800
+_EMPTY_ITEM = next((it for it in WGHT["items"] if "空船" in it["name"]), WGHT["items"][0])
+EMPTY_W = float(_EMPTY_ITEM["weight_t"])
+EMPTY_XG = float(_EMPTY_ITEM["Xg_mid_m"])
+
+_HOLD_COMP = next((c for c in spec.get("compartments_from_ga", []) if "货舱" in c.get("name", "")), None)
+if _HOLD_COMP and _HOLD_COMP.get("x_start_m") is not None and _HOLD_COMP.get("x_end_m") is not None:
+    CS_A = float(_HOLD_COMP["x_start_m"]) - HALF_L
+    CS_B = float(_HOLD_COMP["x_end_m"]) - HALF_L
+else:
+    CS_A = -0.26 * L
+    CS_B = 0.307 * L
+
 # 4.1 空船：船体梯形基础(55%) + 货舱区结构(25%) + 尾机舱/上建集中项 + 首部结构项
 HB_A, HB_B = X_AFT, X_FWD
 HB_RATIO = 1.20  # 艉/艏密度比
 HB_LEN = HB_B - HB_A
 HB_XG = HB_A + HB_LEN * ((HB_RATIO * 0.5 + (1.0 - HB_RATIO) / 3.0) / ((HB_RATIO + 1.0) / 2.0))
-CS_A, CS_B = -14.3, 16.9
 CS_XG = 0.5 * (CS_A + CS_B)
-AFT_A, AFT_B = -26.0, -15.5
+AFT_A = float(XS_REF[0]) + 1.5
+AFT_B = max(AFT_A + 2.0, CS_A - 1.2)
 AFT_XG = 0.5 * (AFT_A + AFT_B)
-FORE_A, FORE_B = 16.9, 27.5
+FORE_A = CS_B
+FORE_B = X_FWD
 FORE_XG = 0.5 * (FORE_A + FORE_B)
 FRAC_HB = 0.55
 FRAC_CS = 0.25
@@ -391,30 +464,55 @@ REM = 1.0 - FRAC_HB - FRAC_CS
 S_BASE = FRAC_HB * HB_XG + FRAC_CS * CS_XG
 FRAC_FORE = (EMPTY_XG - S_BASE - REM * AFT_XG) / (FORE_XG - AFT_XG)
 FRAC_AFT = REM - FRAC_FORE
+if FRAC_FORE < 0.005 or FRAC_AFT < 0.005:
+    FRAC_HB, FRAC_CS = 0.45, 0.20
+    REM = 1.0 - FRAC_HB - FRAC_CS
+    S_BASE = FRAC_HB * HB_XG + FRAC_CS * CS_XG
+    FRAC_FORE = (EMPTY_XG - S_BASE - REM * AFT_XG) / (FORE_XG - AFT_XG)
+    FRAC_AFT = REM - FRAC_FORE
 M_HB = EMPTY_W * FRAC_HB
 M_CS = EMPTY_W * FRAC_CS
 M_AFT = EMPTY_W * FRAC_AFT
 M_FORE = EMPTY_W * FRAC_FORE
 HB_SCALE = M_HB / (((HB_RATIO + 1.0) / 2.0) * HB_LEN)
 
-# 4.2 货物 + 10% 水份：货舱 Fr26-Fr78 = x_mid[-14.3, 16.9]，线性斜率命中 Xg=-0.600
-CARGO_A, CARGO_B = -14.3, 16.9
+# 4.2 货物 + 水份：布置在货舱区 [CS_A, CS_B]，线性斜率精准命中目标 Xg
+CARGO_A, CARGO_B = CS_A, CS_B
 CARGO_C0 = 0.5 * (CARGO_A + CARGO_B)
 CARGO_H = 0.5 * (CARGO_B - CARGO_A)
-CARGO_W = 1617.0
-CARGO_XG = -0.600
+_CARGO_DRY_ITEMS = [it for it in WGHT["items"] if "货" in it["name"] and "水份" not in it["name"] and "水分" not in it["name"]]
+_CARGO_WET_ITEMS = [it for it in WGHT["items"] if "货" in it["name"] and ("水份" in it["name"] or "水分" in it["name"])]
+W_CARGO_DRY = float(sum(float(it["weight_t"]) for it in _CARGO_DRY_ITEMS))
+W_CARGO_WET = float(sum(float(it["weight_t"]) for it in _CARGO_WET_ITEMS))
+CARGO_W = W_CARGO_DRY + W_CARGO_WET
+_CARGO_ALL = _CARGO_DRY_ITEMS + _CARGO_WET_ITEMS
+CARGO_XG = float(sum(float(it["weight_t"]) * float(it["Xg_mid_m"]) for it in _CARGO_ALL) / CARGO_W) if CARGO_W > 0 else CARGO_C0
 CARGO_W_AVG = CARGO_W / (CARGO_B - CARGO_A)
 CARGO_D = CARGO_W * (CARGO_XG - CARGO_C0) / ((2.0 / 3.0) * CARGO_H * CARGO_H)  # t/m
-W_CARGO_DRY = 1470.0
-W_CARGO_WET = 147.0
 
-# 4.3 燃油/淡水/船员/备品（尾上建区，各自 Xg 精确命中）
-BLOCKS = {
-    "fuel_oil": {"name": "燃油", "mass_t": 15.0, "x_start_m": -25.5, "x_end_m": -24.0, "xg_target_m": -24.75},
-    "fresh_water": {"name": "淡水", "mass_t": 5.4, "x_start_m": -23.5, "x_end_m": -22.5, "xg_target_m": -23.0},
-    "crew_luggage": {"name": "船员及行李", "mass_t": 1.5, "x_start_m": -20.5, "x_end_m": -19.5, "xg_target_m": -20.0},
-    "stores": {"name": "备品", "mass_t": 3.0, "x_start_m": -22.5, "x_end_m": -21.5, "xg_target_m": -22.0},
-}
+# 4.3 燃油/淡水/船员/备品等集中块（各自 Xg 精确命中）
+BLOCKS = {}
+for _idx, _it in enumerate(WGHT["items"]):
+    if _it is _EMPTY_ITEM or _it in _CARGO_ALL:
+        continue
+    _nm = str(_it["name"])
+    if "燃油" in _nm:
+        _k, _w = "fuel_oil", 1.5
+    elif "淡水" in _nm:
+        _k, _w = "fresh_water", 1.0
+    elif "船员" in _nm:
+        _k, _w = "crew_luggage", 1.0
+    elif "备品" in _nm:
+        _k, _w = "stores", 1.0
+    else:
+        _k, _w = f"item_{_idx}", 1.0
+    _xg = float(_it["Xg_mid_m"])
+    if _it.get("x_start_m") is not None and _it.get("x_end_m") is not None:
+        _xs, _xe = float(_it["x_start_m"]), float(_it["x_end_m"])
+    else:
+        _hw = min(_w * 0.5, max(0.25, _xg - X_AFT), max(0.25, X_FWD - _xg))
+        _xs, _xe = _xg - _hw, _xg + _hw
+    BLOCKS[_k] = {"name": _nm, "mass_t": float(_it["weight_t"]), "x_start_m": _xs, "x_end_m": _xe, "xg_target_m": _xg}
 
 
 def weight_components(x):
@@ -485,7 +583,7 @@ def build_weight_distribution():
     return {
         "items_source": WGHT["items"],
         "empty_ship_allocation": {
-            "note": "空船 496.960 t / Xg=-0.800 m：船体梯形基础 + 货舱区结构 + 尾机舱/上建集中项 + 首部结构，联立质量与一阶矩配平。",
+            "note": f"空船 {EMPTY_W:.3f} t / Xg={EMPTY_XG:.3f} m：船体梯形基础 + 货舱区结构 + 尾机舱/上建集中项 + 首部结构，联立质量与一阶矩配平。",
             "hull_base_ratio_aft_to_fwd": HB_RATIO,
             "fractions": {"hull_base": FRAC_HB, "cargo_hold_structure": FRAC_CS,
                           "aft_machinery_deckhouse": FRAC_AFT, "forepeak_bow": FRAC_FORE},
@@ -497,7 +595,7 @@ def build_weight_distribution():
             "combined_weight_t": CARGO_W, "xg_target_m": CARGO_XG,
             "density_avg_t_m": CARGO_W_AVG, "density_half_diff_D_t_m": CARGO_D,
             "density_aft_end_t_m": CARGO_W_AVG - CARGO_D, "density_fwd_end_t_m": CARGO_W_AVG + CARGO_D,
-            "note": "货物与10%水份按同一线性密度形状 1617 t 布置，Xg 精准命中 -0.600 m",
+            "note": f"货物与10%水份按同一线性密度形状 {CARGO_W:g} t 布置，Xg 精准命中 {CARGO_XG:.3f} m",
         },
         "components": comp_defs,
         "total_weight_target_t": W_TOTAL,
@@ -508,7 +606,7 @@ def build_weight_distribution():
         "weight_xg_err_m": rnd(abs(xg_calc - XG_TOTAL), 10),
         "stations": [{"i": i, "x_mid_m": rnd(X20[i], 6), "w_t_per_m": rnd(W_t_n[i], 8),
                       "W_kN_per_m": rnd(G * W_t_n[i], 8)} for i in range(21)],
-        "tail_mass_note": "重量密度定义域与浮力积分域一致：x_mid ∈ [-30.3, 27.5] m；尾悬体段含空船梯形基础与尾部集中项。",
+        "tail_mass_note": f"重量密度定义域与浮力积分域一致：x_mid ∈ [{X_AFT:g}, {X_FWD:g}] m；尾悬体段含空船梯形基础与尾部集中项。",
     }
 
 
@@ -576,7 +674,7 @@ def waterplane_props(Tf, Ta):
 
 
 def build_static_equilibrium():
-    Tf, Ta = 4.369, 4.630
+    Tf, Ta = TF_INIT, TA_INIT
     iters = []
     lam = 1.0
     for it in range(25):
@@ -633,24 +731,24 @@ def build_static_equilibrium():
     Aw, xf, IL = wp["Aw_m2"], wp["Xf_mid_m"], wp["IL_m4"]
     R = IL / V
     # PDF initial waterline residual record
-    V0, M0, Xb0, Vm0, Vt0 = exact_integrals(4.630, 4.369)
+    V0, M0, Xb0, Vm0, Vt0 = exact_integrals(TA_INIT, TF_INIT)
     eq = {
         "Tf_m": rnd(Tf, 8), "Ta_m": rnd(Ta, 8),
         "mean_draft_m": rnd(0.5 * (Tf + Ta), 8), "trim_m": rnd(Ta - Tf, 8),
         "V_main_0_20_m3": rnd(Vm, 6), "V_tail_overhang_m3": rnd(Vt, 6),
         "V_total_molded_m3": rnd(V, 6), "disp_mass_with_k_t": rnd(Bmass, 6),
         "disp_err_pct": rnd(abs(disp_err_signed), 8), "disp_err_signed_pct": rnd(disp_err_signed, 8),
-        "Xb_mid_m": rnd(Xb, 8), "xb_from_AP_m": rnd(Xb + 27.5, 8),
+        "Xb_mid_m": rnd(Xb, 8), "xb_from_AP_m": rnd(Xb + HALF_L, 8),
         "Xg_mid_m": XG_TOTAL, "xb_err_pct_L": rnd(abs(xb_err_signed), 8),
         "xb_err_signed_pct_L": rnd(xb_err_signed, 8),
         "waterplane": {"Aw_m2": rnd(Aw, 4), "Xf_mid_m": rnd(xf, 5), "IL_m4": rnd(IL, 2),
                        "R_long_m": rnd(R, 5), "TPC_t_per_cm": rnd(RHO * Aw / 100.0, 5),
-                       "MTC_t_m_per_cm_at_Lw57.8": rnd(RHO * IL / (100.0 * 57.8), 5),
+                       "MTC_t_m_per_cm_at_Lw57.8": rnd(RHO * IL / (100.0 * LWL), 5),
                        "MTC_t_m_per_cm_at_Lpp55": rnd(RHO * IL / (100.0 * L), 5)},
         "k_appendage": K_APP, "rho_t_m3": RHO, "g_m_s2": G,
     }
     initial = {
-        "Tf_m": 4.369, "Ta_m": 4.630,
+        "Tf_m": TF_INIT, "Ta_m": TA_INIT,
         "V_main_0_20_m3": rnd(Vm0, 6), "V_tail_overhang_m3": rnd(Vt0, 6),
         "V_total_molded_m3": rnd(V0, 6), "disp_mass_with_k_t": rnd(RHO * K_APP * V0, 6),
         "disp_err_pct": rnd(abs((RHO * K_APP * V0 - W_TOTAL) / W_TOTAL * 100.0), 6),
@@ -661,7 +759,7 @@ def build_static_equilibrium():
     methods = {
         "iteration_method": "指导书(三)水线修正公式：dTf = d_sink + (Xg-Xb)/R*(L/2-xf); dTa = d_sink - (Xg-Xb)/R*(L/2+xf)",
         "guide_iterations_used": len(iters), "newton_polish_used": polish_used,
-        "integral": "主船体 0..20 站（L=55m）300 区间 Simpson + 尾悬体段 24 区间 Simpson；全部乘以 k=1.006005",
+        "integral": f"主船体 0..20 站（L={L:g}m）300 区间 Simpson + 尾悬体段 24 区间 Simpson；全部乘以 k={K_APP:.6f}",
     }
     return {"method": methods, "iterations": iters, "equilibrium": eq, "pdf_initial_check": initial}
 
@@ -727,7 +825,7 @@ def integrate_load(surface_fn, label, static_M_nodes=None):
         N_s = float(np.interp(x, X_LOAD, N_nodes))
         M_s = float(np.interp(x, X_LOAD, M_nodes))
         station_rows.append({
-            "i": i, "x_mid_m": rnd(x, 5), "x_from_AP_m": rnd(x + 27.5, 5),
+            "i": i, "x_mid_m": rnd(x, 5), "x_from_AP_m": rnd(x + HALF_L, 5),
             "surface_z_m": rnd(z_s, 5), "immersed_area_m2": rnd(a_s, 6),
             "W_t_per_m": rnd(W_t, 6), "W_kN_per_m": rnd(W_s, 5),
             "b_kN_per_m": rnd(b_s, 5), "q_kN_per_m": rnd(W_s - b_s, 5),
@@ -775,14 +873,14 @@ W20[0] = W20[-1] = 0.5
 # 细分梯形网格：每站 4 细分（81 节点）
 MSUB = 4
 XREF_MAIN = np.linspace(XS_REF[0], XS_REF[-1], 20 * MSUB + 1)
-NREF_MAIN = (XREF_MAIN + 27.5) / DL
+NREF_MAIN = (XREF_MAIN + HALF_L) / DL
 WREF_MAIN = np.ones_like(XREF_MAIN)
 WREF_MAIN[0] = WREF_MAIN[-1] = 0.5
 WREF_MAIN *= (1.0 / MSUB)  # 每个细分步长 DL/4 相对 DL 的权
 # 尾悬体 12 细分（13 节点，含两端）
 NTAIL_SUB = 12
 XREF_TAIL = np.linspace(X_AFT, XS_REF[0], NTAIL_SUB + 1)
-NREF_TAIL = (XREF_TAIL + 27.5) / DL
+NREF_TAIL = (XREF_TAIL + HALF_L) / DL
 WREF_TAIL = np.ones_like(XREF_TAIL)
 WREF_TAIL[0] = WREF_TAIL[-1] = 0.5
 WREF_TAIL *= ((XREF_TAIL[1] - XREF_TAIL[0]) / DL)
@@ -804,7 +902,7 @@ def solve_muckle_system(sums, eps):
     A = np.array([[sums["sum5"] / eps, sums["sum6"] / (20.0 * eps)],
                   [sums["sum6"] / eps, sums["sum7"] / (20.0 * eps)]], dtype=float)
     rhs = np.array([V_REQ / DL - sums["sum2"],
-                    V_REQ * (XG_TOTAL + 27.5) / (DL * DL) - sums["sum3"]], dtype=float)
+                    V_REQ * (XG_TOTAL + HALF_L) / (DL * DL) - sums["sum3"]], dtype=float)
     try:
         sol = np.linalg.solve(A, rhs)
     except np.linalg.LinAlgError:
@@ -958,7 +1056,7 @@ def solve_wave_state(kind, r, static_eq, static_M_nodes):
     # deck info requires f_deck; recompute
     f_deck = PchipInterpolator(XS_REF, STATIONS_DECK, extrapolate=True)
     z_deck_20 = np.array([float(f_deck(x)) for x in X20])
-    z_cap_20 = z_deck_20 + 0.20
+    z_cap_20 = z_deck_20 + CAMBER
     deck_edge_sub = [int(i) for i in range(21) if z_surf_20[i] > z_deck_20[i] + 1e-9]
     camber_cap_sub = [int(i) for i in range(21) if z_surf_20[i] >= z_cap_20[i] - 1e-9]
     # exact 20-station final equilibrium areas (actual nonlinear, not linearized)
@@ -975,7 +1073,7 @@ def solve_wave_state(kind, r, static_eq, static_M_nodes):
         "V_total_molded_m3": rnd(V_f, 6),
         "disp_mass_with_k_t": rnd(RHO * K_APP * V_f, 6),
         "disp_err_pct": rnd(abs(disp_signed), 8), "disp_err_signed_pct": rnd(disp_signed, 8),
-        "Xb_mid_m": rnd(Xb_f, 8), "xb_from_AP_m": rnd(Xb_f + 27.5, 8),
+        "Xb_mid_m": rnd(Xb_f, 8), "xb_from_AP_m": rnd(Xb_f + HALF_L, 8),
         "Xg_mid_m": XG_TOTAL, "xb_err_pct_L": rnd(abs(xb_signed), 8),
         "xb_err_signed_pct_L": rnd(xb_signed, 8),
         "deck_edge_submerged_stations": deck_edge_sub,
@@ -1006,7 +1104,7 @@ def solve_wave_state(kind, r, static_eq, static_M_nodes):
                 "at_midship_kNm": rnd(float(np.interp(0.0, X_LOAD, arr)), 3)}
     mw = ext_mw(Mw_nodes)
     mw["sign_convention"] = "Mw = M_total - M_static；中拱为正、中垂为负"
-    mw["ratio_to_CCS2026"] = rnd(mw["amplitude_kNm"] / 10888.0, 4)
+    mw["ratio_to_CCS2026"] = rnd(mw["amplitude_kNm"] / CCS_MW_REF, 4)
     load["Mw"] = mw
     # add Mw to curves
     xp = np.array(load["curves"]["x_mid_m"], dtype=float)
@@ -1015,7 +1113,7 @@ def solve_wave_state(kind, r, static_eq, static_M_nodes):
         "label": label, "kind": kind, "r_m": r, "wave_height_m": 2.0 * r, "lambda_m": L,
         "epsilon_m": eps,
         "wave_profile_y_20_m": [rnd(float(v), 6) for v in wave_y(X20, r, kind)],
-        "muckle_iteration_method": "每轮在20站标准表(站0/20折半)之外，采用PCHIP细分梯形(主船体4细分/站 + 尾悬体12细分)列∑2~∑7解ξ0,b，并线搜索阻尼更新波轴线；尾悬体与k=1.006005全程计入。",
+        "muckle_iteration_method": f"每轮在20站标准表(站0/20折半)之外，采用PCHIP细分梯形(主船体4细分/站 + 尾悬体12细分)列∑2~∑7解ξ0,b，并线搜索阻尼更新波轴线；尾悬体与k={K_APP:.6f}全程计入。",
         "iterations_count": len(iterations),
         "stop_reason": stop_reason,
         "muckle_iterations": iterations,
@@ -1114,10 +1212,10 @@ def main():
             "navigation_zone": spec["project"]["navigation_zone"],
             "load_case": spec["project"]["load_case"],
             "terminology": "邦戎曲线（Bonjean curves）",
-            "coordinate_system": "x_mid: midship=0, forward positive, aft negative (m); z: baseline=0, upward positive (m); x_AP = x_mid + 27.5 (station 0=AP, station 20=FP, ΔL=2.75m)",
-            "unit_system": "mass t; length m; force kN (g=9.81); moment kN·m; volume m³; ρ=1.0 t/m³; k=1.006005",
+            "coordinate_system": f"x_mid: midship=0, forward positive, aft negative (m); z: baseline=0, upward positive (m); x_AP = x_mid + {HALF_L:g} (station 0=AP, station 20=FP, ΔL={DL:g}m)",
+            "unit_system": f"mass t; length m; force kN (g={G:g}); moment kN·m; volume m³; ρ={RHO:g} t/m³; k={K_APP:.6f}",
             "sign_convention": "q=W-b downward positive; N=∫q dx from aft to forward; M=∫N dx; hogging (中拱) positive, sagging (中垂) negative; Mw=M_total-M_static",
-            "wave": f"坦谷波 λ=L=55.0m；主工况 r={WAVE_R_PRIMARY}m (2026 A级)；对照 r={WAVE_R_COMPARE}m；中拱 y=+r cos(2πx/L)+(πr²/L)(1-cos(4πx/L))；中垂 y=-r cos(...)+...；y 向上为正",
+            "wave": f"坦谷波 λ=L={L:.1f}m；主工况 r={WAVE_R_PRIMARY}m (2026 A级)；对照 r={WAVE_R_COMPARE}m；中拱 y=+r cos(2πx/L)+(πr²/L)(1-cos(4πx/L))；中垂 y=-r cos(...)+...；y 向上为正",
             "deck_capping": bonjean_20["deck_capping_rule"],
             "forbidden_typo_scan": "本文件及全部脚本禁止出现旧指导书错别字（已由 r1 gate 全文扫描）",
             "runtime_s": rnd(time.time() - t0, 2),
@@ -1137,7 +1235,7 @@ def main():
         "wave_states": wave_states,
         "comparison": {
             "CCS2026_2_2_4_5_Mw_ref_kNm": CCS_MW_REF,
-            "CCS_note": "CCS 2026 §2.2.4.5 波浪附加弯矩基准 10,888 kN·m（A级 a_w=1.0, 规则 Cb 截断 0.85）；本计算未做史密斯修正，按教材说明通常偏高约15%~35%。",
+            "CCS_note": f"CCS 2026 §2.2.4.5 波浪附加弯矩基准 {CCS_MW_REF:,.0f} kN·m（A级 a_w=1.0, 规则 Cb 截断 {CB_RULE:g}）；本计算未做史密斯修正，按教材说明通常偏高约15%~35%。",
             "states": comp_states,
             "r250_vs_r125": {k: {
                 "Mw_r250_hog_kNm": ccs_states["r_2.50_hog"]["Mw_amplitude_kNm"],

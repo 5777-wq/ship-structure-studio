@@ -17,7 +17,10 @@ from pathlib import Path
 
 import docx
 import pymupdf
-import win32com.client
+try:
+    import win32com.client
+except ImportError:
+    win32com = None
 
 import argparse
 import os
@@ -26,28 +29,35 @@ _ap = argparse.ArgumentParser(description="M4 Word COM 导出与目录页码两�
 _ap.add_argument("--out-dir", default=None)
 _ap.add_argument("--no-word", action="store_true")
 _CLI, _REST = _ap.parse_known_args()
+if _CLI.out_dir:
+    os.environ["SHIP_STUDIO_OUT"] = str(Path(_CLI.out_dir).resolve())
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(_CLI.out_dir).resolve() if _CLI.out_dir else (Path.cwd() / "studio_out")
 TMP = OUT / "_work" / "m4_tmp"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from doc_common import get_doc_meta  # noqa: E402
+
+_DM = get_doc_meta()
+_TAG = _DM["ship_tag"]
 
 DOCS = [
     {
         "key": "design1",
-        "docx": OUT / "《船舶结构设计1》大作业计算书-宁东湖282.docx",
-        "toc": OUT / "《船舶结构设计1》大作业计算书-宁东湖282.toc.json",
-        "pdf": OUT / "《船舶结构设计1》大作业计算书-宁东湖282.pdf",
+        "docx": OUT / f"《船舶结构设计1》大作业计算书-{_TAG}.docx",
+        "toc": OUT / f"《船舶结构设计1》大作业计算书-{_TAG}.toc.json",
+        "pdf": OUT / f"《船舶结构设计1》大作业计算书-{_TAG}.pdf",
     },
     {
         "key": "structure",
-        "docx": OUT / "《结构规范计算书》-宁东湖282.docx",
-        "toc": OUT / "《结构规范计算书》-宁东湖282.toc.json",
-        "pdf": OUT / "《结构规范计算书》-宁东湖282.pdf",
+        "docx": OUT / f"《结构规范计算书》-{_TAG}.docx",
+        "toc": OUT / f"《结构规范计算书》-{_TAG}.toc.json",
+        "pdf": OUT / f"《结构规范计算书》-{_TAG}.pdf",
     },
     {
         "key": "modulus",
-        "docx": OUT / "《总纵强度计算书》-宁东湖282.docx",
-        "toc": OUT / "《总纵强度计算书》-宁东湖282.toc.json",
-        "pdf": OUT / "《总纵强度计算书》-宁东湖282.pdf",
+        "docx": OUT / f"《总纵强度计算书》-{_TAG}.docx",
+        "toc": OUT / f"《总纵强度计算书》-{_TAG}.toc.json",
+        "pdf": OUT / f"《总纵强度计算书》-{_TAG}.pdf",
     },
 ]
 
@@ -212,8 +222,8 @@ def process_doc(word, cfg):
 
 
 def main():
-    if _CLI.no_word:
-        print("[export_pdf_toc] --no-word: skip Word COM export")
+    if _CLI.no_word or win32com is None:
+        print("[export_pdf_toc] --no-word (or win32com unavailable): skip Word COM export")
         return
     keys = set(_REST) if _REST else {c["key"] for c in DOCS}
     selected = [c for c in DOCS if c["key"] in keys]

@@ -39,6 +39,18 @@ from template_blocks import (
 )
 
 
+def _bh_lookup(cm: Dict, role: str, part: str) -> Dict:
+    suffix = f"_{role}_{part}"
+    for k, v in cm.items():
+        if k.startswith("BH_") and k.endswith(suffix):
+            return v
+    raise KeyError(f"bulkhead component not found for {role}/{part}")
+
+
+def _dwg_prefix(ship_name: str) -> str:
+    return "NDH282" if "宁东湖" in ship_name else ship_name.replace(" ", "")
+
+
 def _interp(x: float, pts: Sequence[Pt]) -> float:
     if x <= pts[0][0]:
         return pts[0][1]
@@ -127,7 +139,8 @@ def build_midship_section(
     sec = d2["section"]
     hull = bundle["hull"]
 
-    ship_name = spec["project"]["ship_name"]
+    import os as _os
+    ship_name = _os.environ.get("SHIP_STUDIO_SHIP_NAME") or spec["project"]["ship_name"]
     pd = spec["principal_dims"]
     LOA = float(pd["LOA_m"])
     LPP = float(pd["LPP_m"])
@@ -179,10 +192,10 @@ def build_midship_section(
     PROF_ER_BEAM = _prof_str(cm["ER07_deck_beam"])
     PROF_BLONG = _prof_str(cm["P35_bottom_longitudinal"])
     PROF_IBLON = _prof_str(cm["P34_inner_bottom_longitudinal"])
-    T_BH26_BOT = float(cm["BH_fr26_cargo_aft_bottom_strake"]["actual_mm"])
-    T_BH26_TOP = float(cm["BH_fr26_cargo_aft_top_strake"]["actual_mm"])
-    PROF_BH26_ST = _prof_str(cm["BH_fr26_cargo_aft_stiffener"])
-    PROF_BH26_GR = _prof_str(cm["BH_fr26_cargo_aft_vertical_girder"])
+    T_BH26_BOT = float(_bh_lookup(cm, "cargo_aft", "bottom_strake")["actual_mm"])
+    T_BH26_TOP = float(_bh_lookup(cm, "cargo_aft", "top_strake")["actual_mm"])
+    PROF_BH26_ST = _prof_str(_bh_lookup(cm, "cargo_aft", "stiffener"))
+    PROF_BH26_GR = _prof_str(_bh_lookup(cm, "cargo_aft", "vertical_girder"))
     _vg = geo["coaming_vertical_girder_mm"]
     PROF_COAM_G = f"T{_vg[0]:g}×{_vg[1]:g}+{_vg[2]:g}×{_vg[3]:g}"
 
@@ -194,8 +207,12 @@ def build_midship_section(
         "LOA": f"{LOA:.2f} m", "LPP": f"{LPP:.2f} m", "B": f"{B_m:.2f} m",
         "D": f"{D_m:.2f} m", "d": f"{d_m:.2f} m", "s": "500/600/500", "f": f"{f_m:.2f} m",
     }
-    cv.draw_nanjing_frame("frame_JH_A2", "NDH282-110-04", "中横剖面图", f"1:{int(SCALE)}",
-                          ship_name, dims, source_json_path=bundle["source_path"])
+    import os as _os
+    _cls = (_os.environ.get("SHIP_STUDIO_CLASS_NAME") or bundle["spec"].get("project", {}).get("class_name") or "船海1班").replace(" ", "")
+    _adv = _os.environ.get("SHIP_STUDIO_ADVISOR") or "指导教师"
+    cv.draw_nanjing_frame("frame_JH_A2", f"{_dwg_prefix(ship_name)}-110-04", "中横剖面图", f"1:{int(SCALE)}",
+                          ship_name, dims, source_json_path=bundle["source_path"],
+                          class_author=_cls, reviewer=_adv)
 
     def zdeck(y_mm: float) -> float:
         yy = max(0.0, min(HALF, abs(float(y_mm))))
@@ -667,7 +684,8 @@ def build_basic_structure(
     geo = bundle["struct"]["design_geometry"]
     hull = bundle["hull"]
 
-    ship_name = spec["project"]["ship_name"]
+    import os as _os
+    ship_name = _os.environ.get("SHIP_STUDIO_SHIP_NAME") or spec["project"]["ship_name"]
     pd = spec["principal_dims"]
     LOA = float(pd["LOA_m"])
     LPP = float(pd["LPP_m"])
@@ -699,13 +717,13 @@ def build_basic_structure(
     T_SG = float(cm["P33_side_girder"]["actual"])
     HOLE_H = float(cm["P30_solid_floor"]["extra"]["manhole"]["h1_mm"])
     HOLE_B = float(cm["P30_solid_floor"]["extra"]["manhole"]["b1_mm"])
-    T_BH4_B = float(cm["BH_fr4_aft_peak_bottom_strake"]["actual_mm"])
-    T_BH4_T = float(cm["BH_fr4_aft_peak_top_strake"]["actual_mm"])
-    P_BH4_ST = _prof_str(cm["BH_fr4_aft_peak_stiffener"])
-    P_BH4_GR = _prof_str(cm["BH_fr4_aft_peak_vertical_girder"])
-    T_BH86_B = float(cm["BH_fr86_collision_bottom_strake"]["actual_mm"])
-    T_BH86_T = float(cm["BH_fr86_collision_top_strake"]["actual_mm"])
-    P_BH86_ST = _prof_str(cm["BH_fr86_collision_stiffener"])
+    T_BH4_B = float(_bh_lookup(cm, "aft_peak", "bottom_strake")["actual_mm"])
+    T_BH4_T = float(_bh_lookup(cm, "aft_peak", "top_strake")["actual_mm"])
+    P_BH4_ST = _prof_str(_bh_lookup(cm, "aft_peak", "stiffener"))
+    P_BH4_GR = _prof_str(_bh_lookup(cm, "aft_peak", "vertical_girder"))
+    T_BH86_B = float(_bh_lookup(cm, "collision", "bottom_strake")["actual_mm"])
+    T_BH86_T = float(_bh_lookup(cm, "collision", "top_strake")["actual_mm"])
+    P_BH86_ST = _prof_str(_bh_lookup(cm, "collision", "stiffener"))
     STEM_D = float(cm["EN01_stem_tube"]["extra"]["pipe_section"]["outer_mm"])
     STEM_T = float(cm["EN01_stem_tube"]["extra"]["pipe_section"]["thick_mm"])
     P_FP_FR = _prof_str(cm["EN02_forepeak_frame"])
@@ -743,8 +761,12 @@ def build_basic_structure(
         "LOA": f"{LOA:.2f} m", "LPP": f"{LPP:.2f} m", "B": f"{B_m:.2f} m",
         "D": f"{D_m:.2f} m", "d": f"{d_m:.2f} m", "s": "500/600/500", "f": f"{f_m:.2f} m",
     }
-    cv.draw_nanjing_frame("frame_HH_A1", "NDH282-110-03", "基本结构图", f"1:{int(SCALE)}",
-                          ship_name, dims, source_json_path=bundle["source_path"])
+    import os as _os
+    _cls = (_os.environ.get("SHIP_STUDIO_CLASS_NAME") or bundle["spec"].get("project", {}).get("class_name") or "船海1班").replace(" ", "")
+    _adv = _os.environ.get("SHIP_STUDIO_ADVISOR") or "指导教师"
+    cv.draw_nanjing_frame("frame_HH_A1", f"{_dwg_prefix(ship_name)}-110-03", "基本结构图", f"1:{int(SCALE)}",
+                          ship_name, dims, source_json_path=bundle["source_path"],
+                          class_author=_cls, reviewer=_adv)
 
     # 三视图共享 X 坐标原点 x0=88.0 -> 保证 9 道横舱壁 0.000000 mm 严丝对齐！
     tf_s = Transform(88.0, 418.0, SCALE)   # 中纵剖面图 BL
@@ -1281,10 +1303,17 @@ def build_basic_structure(
     ])
 
     # 左下角技术说明（与实船总布置及 CCS 2026 计算书 100% 一致）
+    _bh_frs = [int(bk.split("_")[0].replace("fr", "")) for bk in (geo.get("bh_keys") or [])] or [4, 24, 26, 78, 86]
+    _wt_all = [int(f) for f in (geo.get("wing_bulk_frames") or [])]
+    _wt_only = [f for f in _wt_all if f not in _bh_frs]
+    _sw_frs = geo.get("swash_frames") or ([geo["swash_frame"]] if geo.get("swash_frame") is not None else [])
+    _wt_txt = f" + {len(_wt_only)} 道双舷舱水密横舱壁及水密实肋板（Fr{'/'.join(str(x) for x in _wt_only)}）" if _wt_only else ""
+    _sw_txt = f" + Fr{'/'.join(str(x) for x in _sw_frs)} 舷舱制荡舱壁" if _sw_frs else ""
+    _shaft_y = int(round(float(geo.get("er_keel_offset_m", 2.45)) * 1000))
     b_notes = [
         "技术说明：1. 本图尺寸以 mm 计，标高自基线 BL 计，Fr0 位于 AP，肋距 500/600/500 mm。",
         "2. 依据 CCS《钢质内河船舶建造规范》(2026) 内河 A 级航区满载出港工况设计。",
-        "3. 全船设 5 道全宽水密横舱壁（Fr4/24/26/78/86）+ 3 道双舷舱水密横舱壁及水密实肋板（Fr38/54/66）+ Fr46 舷舱制荡舱壁；双桨双舵（y=±2450）。",
+        f"3. 全船设 {len(_bh_frs)} 道全宽水密横舱壁（Fr{'/'.join(str(x) for x in _bh_frs)}）{_wt_txt}{_sw_txt}；双桨双舵（y=±{_shaft_y}）。",
         "4. 未注明通焊孔、流水孔及焊接工艺均按 CB*3184-83 执行。",
     ]
     for i, ln in enumerate(b_notes):
@@ -1298,13 +1327,16 @@ def build_basic_structure(
 if __name__ == "__main__":
     no_acad = ("--no-autocad" in sys.argv)
     b = load_ship_bundle()
+    import os as _os
+    ship_name = _os.environ.get("SHIP_STUDIO_SHIP_NAME") or b["spec"]["project"]["ship_name"]
+    ship_tag = ship_name.replace(" ", "")
     r_mid = build_midship_section(
-        b, OUT / "中横剖面图-宁东湖282.dxf", OUT / "中横剖面图-宁东湖282.dwg",
-        OUT / "中横剖面图-宁东湖282.pdf", run_autocad=not no_acad,
+        b, OUT / f"中横剖面图-{ship_tag}.dxf", OUT / f"中横剖面图-{ship_tag}.dwg",
+        OUT / f"中横剖面图-{ship_tag}.pdf", run_autocad=not no_acad,
     )
     r_bas = build_basic_structure(
-        b, OUT / "基本结构图-宁东湖282.dxf", OUT / "基本结构图-宁东湖282.dwg",
-        OUT / "基本结构图-宁东湖282.pdf", run_autocad=not no_acad,
+        b, OUT / f"基本结构图-{ship_tag}.dxf", OUT / f"基本结构图-{ship_tag}.dwg",
+        OUT / f"基本结构图-{ship_tag}.pdf", run_autocad=not no_acad,
     )
     print("MIDSHIP V3:", json.dumps(r_mid, ensure_ascii=False, indent=2))
     print("BASIC   V3:", json.dumps(r_bas, ensure_ascii=False, indent=2))

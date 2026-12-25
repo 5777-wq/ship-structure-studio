@@ -177,7 +177,7 @@ def build_section_items(geo: Dict) -> List[Dict]:
     flange_t = geo["coaming_flange_mm"][1] / 1000.0
     h_coam_plate = geo["coaming_height_m"] - flange_t
     zco0 = geo["coaming_base_z_m"]; zco1 = zco0 + h_coam_plate
-    add("coaming_plate", f"连续舱口围板竖板（高{h_coam_plate:.3f}m×2，t={t_coam*1000:g}mm，y=±3.70m，底z={zco0:.4f}m）", 2,
+    add("coaming_plate", f"连续舱口围板竖板（高{h_coam_plate:.3f}m×2，t={t_coam*1000:g}mm，y=±{geo['y_inner_m']:.2f}m，底z={zco0:.4f}m）", 2,
         2 * h_coam_plate * t_coam * 1e4, 0.5 * (zco0 + zco1),
         2 * (t_coam * h_coam_plate ** 3 / 12.0) * 1e4, zco0, zco1)
     add("coaming_flange", f"舱口围板顶缘面板 FB{flange_b*1000:g}×{flange_t*1000:g}（左右2，顶缘z={geo['zz_t']:.4f}m）", 2,
@@ -191,26 +191,28 @@ def build_section_items(geo: Dict) -> List[Dict]:
     add("side_girders", f"双层底旁桁材（高{hdb:.2f}m×2，t={t_b * 1000:g}mm，y=±{geo['b_inner_m'] / 4.0:.2f}m）", 2,
         2 * hdb * t_b * 1e4, hdb / 2.0,
         2 * (t_b * hdb ** 3 / 12.0) * 1e4, 0.0, hdb)
-    # 17 船底纵骨（8根，型材名取自 geo 动态字段）
+    # 17 船底纵骨（数量动态取自 geo）
+    n_long = int(geo.get("n_bottom_long_total", 8))
     prof_b = geo["bottom_long_profile"]
     sec_b = P.section_with_plate(prof_b, 0.0, 0.0)
     z_b_long = t_b + sec_b["z_na_cm"] / 100.0
-    add("bottom_longitudinals", f"船底纵骨（8根 {prof_b['name']}，s={geo['s_bottom_long_m']:g}m）", 8,
-        8 * sec_b["A_net_cm2"], z_b_long, 8 * sec_b["I_cm4"] * 1e-4,
+    add("bottom_longitudinals", f"船底纵骨（{n_long}根 {prof_b['name']}，s={geo['s_bottom_long_m']:g}m）", n_long,
+        n_long * sec_b["A_net_cm2"], z_b_long, n_long * sec_b["I_cm4"] * 1e-4,
         note="纵骨位于船底板上表面")
-    # 18 内底纵骨（8根，型材名取自 geo 动态字段，挂在二底下方）
+    # 18 内底纵骨（数量动态取自 geo，挂在二底下方）
     prof_i = geo["inner_bottom_long_profile"]
     sec_i = P.section_with_plate(prof_i, 0.0, 0.0)
     z_i_long = hdb - sec_i["z_na_cm"] / 100.0
-    add("inner_bottom_longitudinals", f"内底纵骨（8根 {prof_i['name']}，s={geo['s_bottom_long_m']:g}m）", 8,
-        8 * sec_i["A_net_cm2"], z_i_long, 8 * sec_i["I_cm4"] * 1e-4,
+    add("inner_bottom_longitudinals", f"内底纵骨（{n_long}根 {prof_i['name']}，s={geo['s_bottom_long_m']:g}m）", n_long,
+        n_long * sec_i["A_net_cm2"], z_i_long, n_long * sec_i["I_cm4"] * 1e-4,
         note="纵骨位于内底板下表面")
-    # 19 内外舷侧纵桁/水平桁（连续，z=3.10m，各2）
+    # 19 内外舷侧纵桁/水平桁（连续，各2）
+    z_ws = float(geo.get("wing_stringer_z_m", 3.10))
     prof_sf = geo["strong_frame_profile"]
     sec_sf_net = P.section_with_plate(prof_sf, 0.0, 0.0)
-    add("side_stringers", f"舷侧纵桁+内舷水平桁（4道 {prof_sf['name']}，z=3.10m）", 4,
-        4 * sec_sf_net["A_net_cm2"], 3.10, 4 * sec_sf_net["I_cm4"] * 1e-4,
-        z0=3.10, z1=3.10, note="连续纵向桁材；与强肋骨同型")
+    add("side_stringers", f"舷侧纵桁+内舷水平桁（4道 {prof_sf['name']}，z={z_ws:.2f}m）", 4,
+        4 * sec_sf_net["A_net_cm2"], z_ws, 4 * sec_sf_net["I_cm4"] * 1e-4,
+        z0=z_ws, z1=z_ws, note="连续纵向桁材；与强肋骨同型")
     return items
 
 def section_props(items: List[Dict]):
@@ -349,9 +351,10 @@ def build_buckling(section, params, geo, total_M_env, I, zn):
                         sigma_comp_MPa=round(sc, 3), required_cr_MPa=round(req, 3),
                         ratio=round(req / scr, 4), pass_=bool(scr + 1e-9 >= req), branch=note))
     # 5) 舷侧外板与内舷板中和轴处剪切屈曲 §2.2.5.10 + §2.2.5.6
+    z_ws_b = float(geo.get("wing_stringer_z_m", 3.10))
     for iid, tkey, h_panel, name, cat in [
-        ("B08_side_shear_panel", "t_side_mm", 3.10 - geo["R_bilge_m"], "舷侧外板中和轴处板格（z=0.45~3.10m）", "side"),
-        ("B09_inner_hull_shear_panel", "t_inner_mid_mm", 3.10 - geo["h_db_m"], "内舷板中和轴处板格（z=0.70~3.10m，一面干舱一面液舱）", "inner_hull"),
+        ("B08_side_shear_panel", "t_side_mm", z_ws_b - geo["R_bilge_m"], f"舷侧外板中和轴处板格（z={geo['R_bilge_m']:.2f}~{z_ws_b:.2f}m）", "side"),
+        ("B09_inner_hull_shear_panel", "t_inner_mid_mm", z_ws_b - geo["h_db_m"], f"内舷板中和轴处板格（z={geo['h_db_m']:.2f}~{z_ws_b:.2f}m，一面干舱一面液舱）", "inner_hull"),
     ]:
         t = geo[tkey]; dt = delta_thickness(t, cat); tb = t - dt
         s = geo["s_frame_m"]; l = h_panel
@@ -364,7 +367,7 @@ def build_buckling(section, params, geo, total_M_env, I, zn):
     return res
 
 def build_comparison(params, geo, section):
-    L = geo["L"]; B = geo["B"]; D = geo["D"]; Cb = 0.85
+    L = geo["L"]; B = geo["B"]; D = geo["D"]; Cb = float(geo.get("Cb_rule", 0.85))
     K1_old = 0.303 * L ** 0.3 + 36.2 / L - 0.628
     K2_old = 2.44 - 2.89 * Cb + 1.4 * Cb * Cb
     W0_old = 1.0 * K1_old * K2_old * L * B * D
@@ -372,7 +375,7 @@ def build_comparison(params, geo, section):
     t_deck_old = 0.6 * math.sqrt(1.0 * (L + 85.0))
     # §8.4.2.5 实肋板端部抗剪面积（动态，避免写死旧值）
     _nu = 0.65; _tanp = math.tan(math.radians(37.0)); _g = 9.81
-    _B_H = geo["b_inner_m"]; _l_H = geo["hold_len_m"]; _M_C = 1617.0
+    _B_H = geo["b_inner_m"]; _l_H = geo["hold_len_m"]; _M_C = float(geo.get("cargo_total_t", 1617.0))
     _h1 = (_nu * _M_C - (_B_H ** 2 / 4.0) * _tanp * (_l_H - _B_H)
            - (1.0 / 6.0) * (_B_H ** 3) * _tanp) / (_B_H * _l_H)
     _h2 = (_B_H / 2.0) * _tanp
@@ -383,6 +386,18 @@ def build_comparison(params, geo, section):
     _Qy = _Pf * _yend * _sf - (_g / (2.0 * _nu)) * _yend ** 2 * _tanp * _sf
     A_shear_req_cmp = 10.0 * _Qy / (0.80 * (235.0 / math.sqrt(3.0)))
     A_shear_act_cmp = geo["h_db_m"] * 1000.0 * geo["t_bottom_mm"] / 100.0
+    _wt_frs = geo.get("wing_bulk_frames", [26, 38, 54, 66, 78])
+    _wt_fr_txt = "Fr" + "/".join(str(x) for x in _wt_frs)
+    _sp_b = geo.get("wt_spacings_before_m", [7.2, 9.6, 7.2, 7.2])
+    _sp_a = geo.get("wt_spacings_after_m", [7.2, 4.8, 4.8, 7.2, 7.2])
+    _max_sp_a = round(max(_sp_a), 2) if _sp_a else 7.2
+    _sw_frs = geo.get("swash_frames") or ([geo["swash_frame"]] if geo.get("swash_frame") is not None else [])
+    _sw_fr_str = "/".join(str(x) for x in _sw_frs)
+    _sw_note = (f"水密壁{_wt_fr_txt}间距{'/'.join(f'{x:g}' for x in _sp_b)}m；Fr{_sw_fr_str}增设非水密制荡壁后最大{_max_sp_a:g}m≤{0.25*geo['hold_len_m']:.1f}m"
+                if _sw_frs else f"水密壁{_wt_fr_txt}间距最大{_max_sp_a:g}m≤{0.25*geo['hold_len_m']:.1f}m")
+    _t_deck_rule_min = max(3.89 + 0.038 * L, 1.1 * math.sqrt(L))
+    _man_h = min(380.0, math.floor((geo["h_db_m"] * 1000.0 - 300.0) / 10.0) * 10.0)
+    _edge_mm = (geo["h_db_m"] * 1000.0 - _man_h) / 2.0
     rows = [
         {"item": "最小中剖面模数 W0", "rule_2009_template": "W0=a·K1·K2·L·B·D；K1=0.303L^0.3+36.2/L−0.628；K2=2.44−2.89Cb+1.4Cb²",
          "value_2009": round(W0_old, 2), "unit": "cm²·m",
@@ -395,7 +410,7 @@ def build_comparison(params, geo, section):
         {"item": "大舱口船模数放大系数 K", "rule_2009_template": "旧模板取 K1=1.22（固定放大）",
          "value_2009": 1.22, "unit": "—",
          "rule_2026": "§8.2.1.1：W1=K·W0；双底双舷且40≤L≤80m取K=1.0",
-         "value_2026": 1.0, "delta_note": "新规范双底双舷55m船无需放大，W1=W0"},
+         "value_2026": 1.0, "delta_note": f"新规范双底双舷{L:.0f}m船无需放大，W1=W0"},
         {"item": "波浪半波高 r", "rule_2009_template": "旧指导书写死 r=2.5m", "value_2009": 2.5, "unit": "m",
          "rule_2026": "§1.2.1.6：A级航区 r=1.25m", "value_2026": 1.25, "delta_note": "2026 A级波浪附加弯矩显著降低"},
         {"item": "波浪附加弯矩 Mw", "rule_2009_template": "旧模板未按2026 §2.2.4.5 K_w公式",
@@ -405,7 +420,7 @@ def build_comparison(params, geo, section):
         {"item": "强力甲板最小板厚", "rule_2009_template": "旧模板 2.4.1.1：t=s√(a(L+85))",
          "value_2009": round(t_deck_old, 2), "unit": "mm",
          "rule_2026": f"§2.4.1.2：t=(3.89+0.038aL)β；§8.3.6.1：t≥1.1√L；实取{geo['t_deck_mm']:g}mm（总纵/屈曲控制）",
-         "value_2026": geo["t_deck_mm"], "delta_note": f"2026按总纵/§2.2.5.9+§2.2.5.11屈曲闭环控制，实取{geo['t_deck_mm']:g}mm（规范最小值8.16mm）"},
+         "value_2026": geo["t_deck_mm"], "delta_note": f"2026按总纵/§2.2.5.9+§2.2.5.11屈曲闭环控制，实取{geo['t_deck_mm']:g}mm（规范最小值{_t_deck_rule_min:.2f}mm）"},
         {"item": "内舷板顶/底列板", "rule_2009_template": "旧模板未分内舷列板（仅按内舷板同厚）",
          "value_2009": None, "unit": "mm",
          "rule_2026": "§8.3.4.2/8.3.4.3：顶列板(0.15D)与底列板(0.2D范围)厚≥舷侧外板+1mm",
@@ -413,7 +428,7 @@ def build_comparison(params, geo, section):
         {"item": "实肋板人孔与抗剪面积", "rule_2009_template": "旧模板仅在实肋板高度按经验开孔，无§8.4.2.4/8.4.2.5量化条款",
          "value_2009": None, "unit": "mm",
          "rule_2026": "§8.4.2.4：h1≤0.65h、上下边距≥max(0.15h,150mm)、纵骨孔≥60mm；§8.4.2.5：A≥10Qy/(CtτeH)",
-         "value_2026": 380.0, "delta_note": f"h={geo['h_db_m'] * 1000:g}mm时人孔取380×500，上下边距160mm；端部抗剪面积{A_shear_act_cmp:.1f}cm²≥{A_shear_req_cmp:.2f}cm²"},
+         "value_2026": _man_h, "delta_note": f"h={geo['h_db_m'] * 1000:g}mm时人孔取{_man_h:.0f}×500，上下边距{_edge_mm:.0f}mm；端部抗剪面积{A_shear_act_cmp:.1f}cm²≥{A_shear_req_cmp:.2f}cm²"},
         {"item": "等效甲板距 VD 与 W_deck", "rule_2009_template": "旧模板直接用 I/(D−zn)（未计连续舱口围板等效甲板距）",
          "value_2009": None, "unit": "m",
          "rule_2026": "§8.2.2.2+§2.2.3.6：连续围板计入I，VD=max((zT−zn)(0.9+0.2yT/B), zD−zn)",
@@ -421,15 +436,15 @@ def build_comparison(params, geo, section):
          "delta_note": f"VD={section['VD_m']:.4f}m，W_deck(VD)={section['W_deck_VD_cm2m']:.1f} cm²·m；偏保守小于I/(D−zn)={section['W_deck_actual_D']:.1f}"},
         {"item": "双底高度 h", "rule_2009_template": "旧模板/原船取450mm", "value_2009": 450.0, "unit": "mm",
          "rule_2026": "§2.6.1.2：h≥max(27+47B1,700mm)；§8.4.1.1：重散货ν≤0.45取800mm（本船ν=0.65不触发）",
-         "value_2026": round(geo["h_db_m"] * 1000.0, 1), "delta_note": "700mm满足§2.6.1.2与§8.4.2.4人孔边距≥150mm"},
+         "value_2026": round(geo["h_db_m"] * 1000.0, 1), "delta_note": f"{geo['h_db_m'] * 1000:g}mm满足§2.6.1.2与§8.4.2.4人孔边距≥150mm"},
         {"item": "舷舱横舱壁间距", "rule_2009_template": "旧模板仅按0.25倍货舱总长设置舷舱横壁（未区分水密/非水密）",
          "value_2009": None, "unit": "m",
          "rule_2026": "§8.10.2.1：水密横舱壁间距≤0.3L；大于0.25×货舱总长时增设非水密横舱壁/双向横桁架",
-         "value_2026": 7.2, "delta_note": "水密壁Fr26/38/54/66/78间距9.6/7.2m；Fr46增设非水密制荡壁后最大7.2m≤7.8m"},
+         "value_2026": _max_sp_a, "delta_note": _sw_note},
     ]
     return rows
 
-def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict):
+def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional[Dict] = None):
     wb = Workbook()
     hdr_fill = PatternFill("solid", fgColor="1F4E78")
     hdr_font = Font(bold=True, color="FFFFFF")
@@ -668,15 +683,18 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict):
         ws5.column_dimensions[col].width = w
 
     # ---------------- Sheet 1 ----------------
-    ws1["A1"] = "宁东湖 282 — CCS《钢质内河船舶建造规范》（2026）结构计算及剖面模数校核"; ws1["A1"].font = title_font
+    _spec_dims = (spec or {}).get("principal_dims", {})
+    _spec_mat = (spec or {}).get("material", {})
+    _ship_name = str((spec or {}).get("project", {}).get("ship_name", out.get("meta", {}).get("ship", "NDH282")))
+    ws1["A1"] = f"{_ship_name} — CCS《钢质内河船舶建造规范》（2026）结构计算及剖面模数校核"; ws1["A1"].font = title_font
     ws1["A2"] = "A级航区满载出港工况；全船构件规范选型、中横剖面模数与强度/屈曲校核"
     ws1["A3"] = "依据：总布置图、型线图及稳性计算书（A 级满载出港）+ CCS《钢质内河船舶建造规范》（2026）第 1 篇第 1/2/8 章"
     ws1["A5"] = "一、主尺度与材料参数"; ws1["A5"].font = bold
     param_rows = [
-        ("L (m)", 55.0), ("B (m)", 9.84), ("D (m)", 5.13), ("d (m)", 4.51),
-        ("r 半波高 (m)", 1.25), ("Cb (规则截断)", 0.85), ("a 航区系数", 1.0),
-        ("ReH (MPa)", 235.0), ("E (MPa)", 206000.0), ("K 材料换算系数", 1.0),
-        ("g (m/s²)", 9.81), ("ρ (t/m³)", 1.0),
+        ("L (m)", float(geo["L"])), ("B (m)", float(geo["B"])), ("D (m)", float(geo["D"])), ("d (m)", float(geo["d"])),
+        ("r 半波高 (m)", float(geo.get("r", 1.25))), ("Cb (规则截断)", float(geo.get("Cb_rule", 0.85))), ("a 航区系数", 1.0),
+        ("ReH (MPa)", float(_spec_mat.get("ReH_MPa", 235.0))), ("E (MPa)", float(_spec_mat.get("E_MPa", 206000.0))), ("K 材料换算系数", float(_spec_mat.get("K_factor", 1.0))),
+        ("g (m/s²)", float(_spec_dims.get("g_m_s2", 9.81))), ("ρ (t/m³)", float(_spec_dims.get("water_density_t_m3", 1.0))),
     ]
     for i, (k, v) in enumerate(param_rows):
         ws1.cell(row=6 + i, column=1, value=k); ws1.cell(row=6 + i, column=2, value=v)
@@ -884,7 +902,7 @@ def main():
         "shear_voyage_KF07_mid": shear_v_mid,
         "shear_design_margin": {"static_110N": shear_s_d, "voyage_110N_plus_Fw_env": shear_v_d},
         "m1_wave_total_reference": m1_ref,
-        "governing_notes": "静水M_s取M1满载出港极值-34227.77 kN·m（中垂）；航行组合取|M_s|+Mw=45115.51 kN·m；剪应力采用表2.2.4.11第3行双舷大舱口 K0=0.84(外舷),K1=1.2(内舷),β=1.0；同时列出+5%M/+10%N余量值与KF=0.7中段剪力值。",
+        "governing_notes": f"静水M_s取M1满载出港极值{-Ms:.2f} kN·m（中垂）；航行组合取|M_s|+Mw={M_voy:.2f} kN·m；剪应力采用表2.2.4.11第3行双舷大舱口 K0=0.84(外舷),K1=1.2(内舷),β=1.0；同时列出+5%M/+10%N余量值与KF=0.7中段剪力值。",
     }
     # 屈曲
     buckling = build_buckling(section, params, geo, M_voy, I, zn)
@@ -910,10 +928,10 @@ def main():
     design_ok = bool(W_ok and stress_ok and shear_ok and buck_ok and struct["meta"]["all_components_pass"])
     assumptions = list(struct["assumptions_ledger"])
     assumptions += [
-        {"key": "midship_section_scope", "text": "全船中横剖面计入全部纵向连续构件（左右对称件qty=2，中桁材qty=1）：外板、舭列板、舷顶列板、内底、内舷三列板、甲板边板/外板条、连续舱口围板+顶缘面板+水平扶强材、中/旁桁材、船底/内底纵骨各8根、内外舷侧纵桁/水平桁；甲板室不参与总纵；强肋骨/实肋板/横梁等横向构件不计入I。"},
+        {"key": "midship_section_scope", "text": f"全船中横剖面计入全部纵向连续构件（左右对称件qty=2，中桁材qty=1）：外板、舭列板、舷顶列板、内底、内舷三列板、甲板边板/外板条、连续舱口围板+顶缘面板+水平扶强材、中/旁桁材、船底/内底纵骨各{geo.get('n_bottom_long_total', 8)}根、内外舷侧纵桁/水平桁；甲板室不参与总纵；强肋骨/实肋板/横梁等横向构件不计入I。"},
         {"key": "VD_rule", "text": f"按§8.2.2.2连续舱口围板计入I，并按§2.2.3.6取VD=max((zT−zn)(0.9+0.2yT/B), zD−zn)，zT={zT:.4f}m,yT={yT:.2f}m,zD={D:.2f}m；围板底z={geo['coaming_base_z_m']:.4f}m；未沿用旧模板I/(D−zn)。"},
-        {"key": "bending_sign", "text": "M1静水极值-34227.77 kN·m为中垂；航行控制组合|M_s|+Mw=45115.51 kN·m。屈曲压应力按该包络弯矩绝对值作用于距中和轴|z−zn|处偏保守计算，覆盖受压缘/受拉缘两种符号可能。"},
-        {"key": "wave_and_shear", "text": "Mw按§2.2.4.5取10887.74 kN·m（KM=1.0）；Fw按§2.2.4.6取中段KF=0.7=560.82 kN与包络KF=1.0=801.17 kN双列，剪应力校核采用包络值；表2.2.4.11取第3行双舷大舱口K0=0.84/K1=1.2、β0=β1=1.0。"},
+        {"key": "bending_sign", "text": f"M1静水极值{-Ms:.2f} kN·m为中垂；航行控制组合|M_s|+Mw={M_voy:.2f} kN·m。屈曲压应力按该包络弯矩绝对值作用于距中和轴|z−zn|处偏保守计算，覆盖受压缘/受拉缘两种符号可能。"},
+        {"key": "wave_and_shear", "text": f"Mw按§2.2.4.5取{Mw:.2f} kN·m（KM=1.0）；Fw按§2.2.4.6取中段KF=0.7={Fw_mid:.2f} kN与包络KF=1.0={Fw_env:.2f} kN双列，剪应力校核采用包络值；表2.2.4.11取第3行双舷大舱口K0=0.84/K1=1.2、β0=β1=1.0。"},
         {"key": "shear_S", "text": f"中和轴以上静矩S由全船剖面逐项对zn解析积分（含跨中和轴的舷侧/内舷板条的二次矩），Σt取中和轴处左右外舷板+左右内舷板厚度之和{sum_t_nA:g}mm（2×{geo['t_side_mm']:g}+2×{geo['t_inner_mid_mm']:g}）。"},
         {"key": "buckling_envelope", "text": "屈曲按表2.2.5.2折减板厚：强力甲板/围板Δt=clamp(0.10t,0.7,2.0)，船底/内底/舷侧Δt=clamp(0.15t,0.7,2.25)，内舷板(一面干舱一面液舱)Δt=clamp(0.08t,0.6,1.5)；板格/纵骨临界应力按§2.2.5.5/5.6/5.7/5.8/5.9/5.10，横骨架式强力甲板板格按§2.2.5.11 σu=(1−2Cy)σE+CyReH且允许压应力≤0.8σu；全部项要求通过。"},
         {"key": "excel_formulas", "text": "Excel中W0、I0、Mw、Fw、剖面合计、W与应力判定等均为动态公式（=...），并同时保留Python计算值供核对；无任何#REF!/#DIV/0!/#VALUE!/#NAME?错误。"},
@@ -963,7 +981,7 @@ def main():
     os.makedirs(os.path.dirname(OUT_JSON), exist_ok=True)
     with open(OUT_JSON, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
-    xls = write_excel(out, struct, params, geo)
+    xls = write_excel(out, struct, params, geo, spec=spec)
     print(f"[calc_midship_modulus] A={A:.2f} cm2 zn={zn:.4f} m I={I:.2f} cm2*m2")
     print(f"  VD={VD:.4f} W_bottom={W_bottom:.1f} W_deck={W_deck_vd:.1f} W0={params['W0']:.2f} I0={params['I0']:.2f}")
     print(f"  sigma_s deck/bot={sig_s_deck:.2f}/{sig_s_bot:.2f} MPa; sigma_v={sig_v_deck:.2f}/{sig_v_bot:.2f} MPa")

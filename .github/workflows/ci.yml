@@ -1,0 +1,160 @@
+name: Offline Dual-Ship CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline-repro:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Offline repro — NDH282 (L=55.0 m)
+        run: |
+          python scripts/run_pipeline.py \
+            --spec examples/ndh282_spec.json \
+            --offsets examples/ndh282_offsets_and_bonjean_ref.json \
+            --out-dir /tmp/ci_ndh282 \
+            --stages calc1,calc2,cad,doc,verify_calc \
+            --cad-mode code \
+            --no-autocad \
+            --no-word
+          python - << 'PY'
+          import json, pathlib
+          vc = json.loads(pathlib.Path("/tmp/ci_ndh282/verify_calc.json").read_text(encoding="utf-8"))
+          assert vc["passed"] is True, vc
+          assert vc["metrics"]["component_count"] == 105, vc["metrics"]
+          assert vc["metrics"]["pass_count"] == 105, vc["metrics"]
+          print("NDH282 CI PASS:", vc["metrics"]["W0"], vc["metrics"]["I0"], vc["metrics"]["component_count"])
+          PY
+
+      - name: Offline repro & zero-leakage gate — NGX16 (L=62.3 m)
+        run: |
+          python scripts/run_pipeline.py \
+            --spec examples/ngx16_spec.json \
+            --offsets examples/ngx16_offsets_and_bonjean_ref.json \
+            --out-dir /tmp/ci_ngx16 \
+            --stages calc1,calc2,cad,doc,verify_calc \
+            --cad-mode code \
+            --no-autocad \
+            --no-word \
+            --author "CI Test" \
+            --student-id "20260001" \
+            --advisor "Advisor" \
+            --date "2026 年 12 月"
+          python - << 'PY'
+          import json, pathlib, re
+          import ezdxf, openpyxl
+          from docx import Document
+
+          out = pathlib.Path("/tmp/ci_ngx16")
+          vc = json.loads((out / "verify_calc.json").read_text(encoding="utf-8"))
+          assert vc["passed"] is True, vc
+          assert vc["metrics"]["component_count"] == vc["metrics"]["pass_count"] >= 100, vc["metrics"]
+
+          dxfs = [out / "中横剖面图-宁高翔16.dxf", out / "基本结构图-宁高翔16.dxf"]
+          for d in dxfs:
+              assert d.exists(), f"missing {d}"
+              cnt = len(list(ezdxf.readfile(str(d)).modelspace()))
+              assert cnt > 500, f"{d.name} entity count too low: {cnt}"
+
+          docxs = [
+              out / "《船舶结构设计1》大作业计算书-宁高翔16.docx",
+              out / "《结构规范计算书》-宁高翔16.docx",
+              out / "《总纵强度计算书》-宁高翔16.docx",
+              out / "手写精简版" / "《船舶结构设计1》手写精简版-宁高翔16.docx",
+              out / "手写精简版" / "《结构规范计算书》手写精简版-宁高翔16.docx",
+              out / "手写精简版" / "《总纵强度计算书》手写精简版-宁高翔16.docx",
+          ]
+          for f in docxs:
+              assert f.exists(), f"missing {f}"
+
+          bad = ["宁东湖", "NDH282", "\u90a6\u7ed2"]
+          leaks = []
+          def scan(name, text):
+              for b in bad:
+                  if b in text:
+                      leaks.append((name, b))
+
+          for p in sorted(out.rglob("*")):
+              if not p.is_file():
+                  continue
+              suf = p.suffix.lower()
+              if suf in (".json", ".txt"):
+                  scan(str(p.relative_to(out)), p.read_text(encoding="utf-8", errors="ignore"))
+              elif suf == ".docx":
+                  d = Document(str(p))
+                  parts = [x.text for x in d.paragraphs]
+                  for t in d.tables:
+                      for r in t.rows:
+                          for c in r.cells:
+                              parts.append(c.text)
+                  for s in d.sections:
+                      for hf in (s.header, s.footer, s.first_page_header, s.first_page_footer):
+                          if hf:
+                              parts.extend(x.text for x in hf.paragraphs)
+                  full = "\n".join(parts)
+                  scan(str(p.relative_to(out)), full)
+                  assert "CI Test" in full and "20260001" in full, f"cover flag missing in {p.name}"
+                  if "手写精简版" not in str(p):
+                      assert "Advisor" in full, f"advisor flag missing in {p.name}"
+              elif suf == ".xlsx":
+                  wb = openpyxl.load_workbook(str(p), data_only=False)
+                  txt = "\n".join(str(v) for ws in wb.worksheets for row in ws.iter_rows(values_only=True) for v in row if v is not None)
+                  scan(str(p.relative_to(out)), txt)
+              elif suf == ".dxf":
+                  d = ezdxf.readfile(str(p))
+                  txt = "\n".join(
+                      e.dxf.text if e.dxftype() == "TEXT" else e.text
+                      for e in d.modelspace()
+                      if e.dxftype() in ("TEXT", "MTEXT")
+                  )
+                  scan(str(p.relative_to(out)), txt)
+
+          assert not leaks, f"cross-ship leakage detected: {leaks}"
+          print("NGX16 CI PASS:", vc["metrics"]["W0"], vc["metrics"]["I0"], vc["metrics"]["component_count"], "leaks=0")
+          PY
+
+      - name: Repository cleanliness scan
+        run: |
+          python - << 'PY'
+          import pathlib, subprocess
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          stray_cad = [f for f in tracked if f.lower().endswith((".dxf", ".dwg"))]
+          assert not stray_cad, f"stray CAD files tracked: {stray_cad}"
+          bad_paths = ["Wang" + "Q", "d:\\" + "\u684c\u9762", "D:\\" + "\u684c\u9762", "C:\\" + "Users"]
+          bad_typo = "\u90a6\u7ed2"
+          hits = []
+          typos = []
+          for f in tracked:
+              p = pathlib.Path(f)
+              if not p.is_file() or p.suffix.lower() not in (".py", ".md", ".json", ".toml", ".yml", ".yaml", ".txt"):
+                  continue
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              for bp in bad_paths:
+                  if bp in txt:
+                      hits.append((f, bp))
+              if bad_typo in txt:
+                  typos.append(f)
+          assert not hits, f"host path leaks: {hits}"
+          assert not typos, f"terminology typo found: {typos}"
+          print("Cleanliness scan PASS:", len(tracked), "tracked files")
+          PY

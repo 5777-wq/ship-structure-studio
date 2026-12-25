@@ -3,22 +3,25 @@ name: ship-structure-studio
 description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环（含 Excel COM 公式缓存持久化）、四模式 CAD 成图（推荐有原院母图时用 v6 `template_surgical` 基于 v4 原地精修引擎，另有 v5-R2 `template_topology_fixed`、v4 `template_in_place` 与默认 V3 纯代码 Shapely 兜底）、参数化 M4 嵌图裁剪、三份 DOCX/PDF 正式计算书与目录真实页码回写及手写精简版，并内置 R1–R4 + R3V6/R3V5 门禁及多版本控制器。
 ---
 
-# ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill
+# ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill（v1.3.0）
 
 ## 1. 适用范围与设计目标
 
-本 Skill 将“宁东湖 282”（55 m 级内河双底双舷大舱口干散货船，A 级航区满载出港）的完整课程设计/初步设计流水线固化为**契约驱动、确定性、可换船复用**的工程技能：
+本 Skill 已通过**双实船**全链路确定性复现验证（`宁东湖 282` · 船海 1 班 `55.0 m` 与 `宁高翔 16` · 船海 4 班 `62.3 m`，均按 A 级航区满载出港），并配置 GitHub Actions 双船离线 CI（Python `3.11`/`3.13`）：
 
-- **输入**：一份主尺度/载荷/结构开关契约 JSON（见 schemas/ship_structure_spec.schema.json）、一份型值与邦戎真源 JSON；可选原院轮廓图框提取 JSON 与精确节点详图 JSON。
-- **输出**：M1 设计 1 结果与 3 张工程图、M2 105 项构件规范计算 + 中横剖面模数/应力/屈曲闭环 + Excel、M3 A2 中横剖面图与 A1 基本结构图（DXF/DWG/矢量 PDF）+ 14 张高清切片、M4 三份 DOCX/PDF 正式计算书（目录页码两遍回写）、R1–R4 门禁报告。
-- **定位**：既是本项目“宁东湖 282”的权威可复现资产，也是换船设计时的参数化起点。严禁把成果写成“只读固定数字”；所有结果由脚本从输入契约与真源计算生成。
+- **输入**：一份主尺度/载荷/结构开关契约 JSON（见 `schemas/ship_structure_spec.schema.json`）、一份型值与邦戎真源 JSON；可选原院轮廓图框提取 JSON 与精确节点详图 JSON。
+- **输出**：M1 设计 1 结果与 3 张工程图、M2 CCS 2026 规范构件计算（宁东湖 282 为 105 项、宁高翔 16 为 109 项）+ 中横剖面模数/应力/屈曲闭环 + Excel、M3 A2 中横剖面图与 A1 基本结构图（DXF/DWG/矢量 PDF）+ 14 张高清切片、M4 三份 DOCX/PDF 正式计算书（目录页码两遍回写）+ 3 份手写精简版、R1–R4 / R3V6 门禁报告。
+- **v1.3.0 新增**：全链路多船参数化（含多跨舷舱自动循环插入制荡舱壁、`structural_geometry.t_deck_design_mm` 可选甲板设计板厚、`build_doc_*` / `build_handwritten_docs` / V3 CAD 全部去硬编码）、封面与船名 CLI 覆盖参数（`--ship-name`、`--class-name`、`--author`、`--student-id`、`--advisor`、`--date`）、`examples/ngx16_*.json` 第二实船示例、`.github/workflows/ci.yml` 离线双船回归与零泄露门禁（历史 `v1.2.1` 已同步 V7 精修：`29500×7400` 货舱口、`4×R900/R1350`、单条对角线、`$INSUNITS=4`、零上标 `²`、`§2.2.1.1` 与主机基座 `8.5 mm` 口径）。
+- **定位**：既是可复现工程基准，也是换船设计时的参数化起点。严禁把成果写成“只读固定数字”；所有结果由脚本从输入契约与真源计算生成。
 
 ## 2. 输入与参考真源
 
 | 文件 | 作用 |
 |---|---|
-| examples/ndh282_spec.json | 主契约 v1.1.0-audited（主尺度、材料、肋位、分舱、载荷、设计开关） |
-| examples/ndh282_offsets_and_bonjean_ref.json | 0–10 站实测型值、静水力参考表、邦戎面积参考表 |
+| examples/ndh282_spec.json | 宁东湖 282（船海 1 班，55.0 m）主契约 v1.1.0-audited |
+| examples/ndh282_offsets_and_bonjean_ref.json | 宁东湖 282 0–10 站实测型值、静水力与邦戎面积参考表 |
+| examples/ngx16_spec.json | 宁高翔 16（船海 4 班，62.3 m）第二实船主契约（含 `t_deck_design_mm=14.0`） |
+| examples/ngx16_offsets_and_bonjean_ref.json | 宁高翔 16 0–10 站实测型值、静水力与邦戎面积参考表 |
 | examples/cad_source_extract.json | 实船 1:1 闭合轮廓/舵叶/尾柱/桨/甲板室 + 原院 HH-A1/JH-A2 图框 + 1:3 舷顶列板节点 + 层线型标准 |
 | examples/cad_template_details_exact.json | 原院 1:30 节点 Ⅰ–Ⅴ、旁桁材开孔图、A-A 剖面精确矢量 |
 | schemas/ship_structure_spec.schema.json | 通用契约 JSON Schema（换船时校验新契约） |
@@ -27,8 +30,9 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
 
     ship-structure-studio/
     ├── SKILL.md / README.md / requirements.txt / pyproject.toml
+    ├── .github/workflows/ci.yml  双船离线回归 + 零跨船泄露 + 洁净度 CI（ubuntu-latest, Python 3.11/3.13）
     ├── schemas/ship_structure_spec.schema.json
-    ├── examples/  （4 份参考真源副本 + plan1_ndh282_config.json + m4_crop_layout.json）
+    ├── examples/  （NDH282 + NGX16 双船真源 + CAD 提取 JSON + plan1_ndh282_config.json + m4_crop_layout.json）
     ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册、全 6 模板 34 零件量化规范、
     │               plan1_template_in_place_playbook.md、autocad2026_headless_playbook.md）
     ├── docs/demo/ （V3 纯代码原型图 + Plan 1 v4 成品/对比 + v5-R2 拓扑重修 + v6 原地精修成品与特写 + PLAN1_DEMO_NOTES.md）
@@ -116,14 +120,28 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
       --stages calc1,calc2,cad,doc,verify \
       --no-autocad --no-word
 
-沙箱端到端复现（不调用 AutoCAD/Word）：
+沙箱端到端复现（不调用 AutoCAD/Word，含第二实船与封面覆盖参数）：
 
     python scripts/run_pipeline.py \
-      --spec examples/ndh282_spec.json \
-      --offsets examples/ndh282_offsets_and_bonjean_ref.json \
-      --out-dir ./smoke_out \
-      --stages calc1,calc2,cad,verify_calc \
-      --no-autocad
+      --spec examples/ngx16_spec.json \
+      --offsets examples/ngx16_offsets_and_bonjean_ref.json \
+      --out-dir ./smoke_ngx16 \
+      --stages calc1,calc2,cad,doc,verify_calc \
+      --cad-mode code --no-autocad --no-word \
+      --ship-name "宁高翔 16" --class-name "船海 4 班" \
+      --author "姓名" --student-id "20230001" --advisor "指导教师" --date "2026 年 12 月"
+
+## 5A. 双船验证基准对照（v1.3.0）
+
+| 指标 | 宁东湖 282（55.0 m） | 宁高翔 16（62.3 m） |
+|---|---|---|
+| 排水量 `Δ` (t) / 静水 `Tf / Ta` (m) | `2,138.86` / `4.3950 / 4.6378` | `2,926.27` / `4.5088 / 4.8970` |
+| `M_s` (kN·m) / `N_s` (kN) | `-34,227.77` / `-3,202.73` | `-49,121.99` / `-3,661.22` |
+| `W0` / `I0` / `Mw_CCS` | `1,804.97` / `2,421.82` / `10,887.74` | `2,692.92` / `4,296.26` / `16,223.92` |
+| `t_deck` / `A` / `z_n` / `I` | `12 mm` / `4,807.56` / `2.0163` / `18,523.97` | `14 mm` / `5,532.85` / `2.1158` / `24,153.02` |
+| `V_D` / `W_bottom` / `W_deck(V_D)` | `4.0965` / `9,187.33` / `4,521.93` | `4.2748` / `11,415.59` / `5,650.06` |
+| 航行 `σ` 甲/底 / `τ` / `B01` | `99.77 / 49.11` / `27.22` / `0.9268` | `115.66 / 57.24` / `30.11` / `0.9706` |
+| 构件数 / 制荡舱壁 / 门禁 | `105/105` / `Fr46` / `55/55 PASS` | `109/109` / `Fr40/56/72` / `verify_calc 6/6` + `0` 泄露 |
 
 ### Plan 1 模板原地精改（有原院母图 DXF 时推荐）
 

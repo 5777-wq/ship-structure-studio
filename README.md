@@ -3,7 +3,11 @@
 
 <p align="center">
   <b>适用课程：船舶结构设计课程设计（《船舶结构设计 1》总纵弯曲外力 + 《船舶结构设计 2》船体结构规范设计与总纵强度校核）</b><br/>
-  主尺度/型值契约 → 20 站邦戎曲线与麦卡尔总纵外力 → CCS 2026（105 项构件 + 舯剖面模数/应力/屈曲 + 活公式 Excel）→ A2 中横剖面图 / A1 基本结构图 → 三份 DOCX/PDF 正式计算书 + 手写精简版 → R1–R4 + R3V6 复合验收（55 项全绿）+ 可选 R3V5 / R3P 门禁
+  主尺度/型值契约 → 20 站邦戎曲线与麦卡尔总纵外力 → CCS 2026（双船验证：宁东湖 282 105 项 / 宁高翔 16 109 项 + 舯剖面模数/应力/屈曲 + 活公式 Excel）→ A2 中横剖面图 / A1 基本结构图 → 三份 DOCX/PDF 正式计算书 + 手写精简版 → R1–R4 + R3V6 复合验收（55 项全绿）+ GitHub Actions 双船离线 CI
+</p>
+
+<p align="center">
+  <b>Version: v1.3.0</b>（多船参数化 + 双船实船复现 + 封面 CLI 参数覆盖 + GitHub Actions CI；含 v1.2.1 V7 精修同步）
 </p>
 
 ---
@@ -28,6 +32,32 @@
 ```
 
 ---
+
+## 双船实测基准对照（v1.3.0 · A 级航区满载出港）
+
+> 以下全部数值均由本仓库 `examples/` 实船真源通过 `scripts/run_pipeline.py` 确定性复现，无硬编码假数；`宁高翔 16` 全部产物经跨船泄露扫描 **`0`** 命中 `"宁东湖" / "NDH282"` 及邦戎错别字。
+
+| 指标 | 宁东湖 282（船海 1 班） | 宁高翔 16（船海 4 班） |
+|---|---|---|
+| 主尺度 `LPP × B × D × d` (m) | `55.00 × 9.84 × 5.13 × 4.51` | `62.30 × 11.68 × 5.41 × 4.72` |
+| 实船 / 规则 `Cb` | `0.871 / 0.850` | `0.847 / 0.847` |
+| 满载出港排水量 `Δ` (t) | `2,138.86` | `2,926.27` |
+| 0–10 站邦戎最大相对误差 | `1.63e-14%` | `1.16e-14%` |
+| 静水浮态 `Tf / Ta` (m) | `4.3950 / 4.6378` | `4.5088 / 4.8970` |
+| 静水极值 `M_s` (kN·m) / `N_s` (kN) | `-34,227.77 / -3,202.73` | `-49,121.99 / -3,661.22` |
+| 静水首端闭合误差 `N / M` | `0.00000% / 0.00065%` | `0.00000% / 0.01160%` |
+| `r=1.25 m` 波浪幅值 中拱 / 中垂 (kN·m) | `14,656.4 / 18,189.0` | `23,522.2 / 27,311.2` |
+| CCS 2026 `W0` (cm²·m) / `I0` (cm²·m²) | `1,804.97 / 2,421.82` | `2,692.92 / 4,296.26` |
+| CCS 2026 `Mw` (kN·m) / `Fw` 中段·包络 (kN) | `10,887.74 / 560.82 · 801.17` | `16,223.92 / 726.65 · 1,038.07` |
+| 强力甲板实取 `t_deck` (mm) | `12.0` | `14.0` |
+| 全船舯剖面 `A` (cm²) / `z_n` (m) / `I` (cm²·m²) | `4,807.56 / 2.0163 / 18,523.97` | `5,532.85 / 2.1158 / 24,153.02` |
+| 等效甲板距 `V_D` (m) | `4.0965` | `4.2748` |
+| `W_bottom / W_deck(V_D)` (cm²·m) | `9,187.33 / 4,521.93` | `11,415.59 / 5,650.06` |
+| 航行正应力 甲板 / 船底 (MPa, `[σ]=157`) | `99.77 / 49.11` | `115.66 / 57.24` |
+| 航行剪应力 `τ_max` (MPa, `[τ]=91`) | `27.22` | `30.11` |
+| 强力甲板屈曲比值 `B01` | `0.9268` | `0.9706` |
+| 构件校核 / 制荡舱壁肋位 | `105/105 PASS`（`Fr46`） | `109/109 PASS`（`Fr40/56/72`） |
+| 验收结论 | `R1–R4 + R3V6` **`55/55 PASS`** | `verify_calc` **`6/6 PASS`** + 跨船泄露 `0` |
 
 ## 实跑基准预览（宁东湖 282 · 55 m 级内河双底双舷散货船 · A 级航区满载出港）
 
@@ -132,13 +162,46 @@ pip install -r requirements.txt
 ### 快速离线沙箱复现（无需 AutoCAD / Word）
 
 ```bash
+# 宁东湖 282（船海 1 班，L=55.0 m）
 python scripts/run_pipeline.py \
   --spec examples/ndh282_spec.json \
   --offsets examples/ndh282_offsets_and_bonjean_ref.json \
-  --out-dir ./smoke_out \
-  --stages calc1,calc2,cad,verify_calc \
-  --no-autocad
+  --out-dir ./smoke_ndh282 \
+  --stages calc1,calc2,cad,doc,verify_calc \
+  --cad-mode code --no-autocad --no-word
+
+# 宁高翔 16（船海 4 班，L=62.3 m）+ 封面信息 CLI 覆盖
+python scripts/run_pipeline.py \
+  --spec examples/ngx16_spec.json \
+  --offsets examples/ngx16_offsets_and_bonjean_ref.json \
+  --out-dir ./smoke_ngx16 \
+  --stages calc1,calc2,cad,doc,verify_calc \
+  --cad-mode code --no-autocad --no-word \
+  --ship-name "宁高翔 16" \
+  --class-name "船海 4 班" \
+  --author "姓名" \
+  --student-id "20230001" \
+  --advisor "指导教师" \
+  --date "2026 年 12 月"
 ```
+
+### 封面与船名 CLI 覆盖参数（v1.3.0）
+
+| 参数 | 环境变量 | 作用 |
+|---|---|---|
+| `--ship-name` | `SHIP_STUDIO_SHIP_NAME` | 覆盖契约中的船名（同步影响文件名、图框、DOCX 封面与页眉） |
+| `--class-name` | `SHIP_STUDIO_CLASS_NAME` | 覆盖班级名称 |
+| `--author` | `SHIP_STUDIO_AUTHOR` | 正式与手写版计算书封面姓名 |
+| `--student-id` | `SHIP_STUDIO_STUDENT_ID` | 正式与手写版计算书学号 |
+| `--advisor` | `SHIP_STUDIO_ADVISOR` | 正式计算书封面指导教师及图框审核栏 |
+| `--date` | `SHIP_STUDIO_DATE` | 封面编制日期（默认 `"2026 年 12 月"`） |
+
+### GitHub Actions 离线 CI（`.github/workflows/ci.yml`）
+
+仓库内置双船离线回归工作流，在 `ubuntu-latest` / Python `3.11` 与 `3.13` 矩阵上自动执行：
+1. `宁东湖 282`（`L=55.0 m`）五阶段离线复现，断言 `verify_calc.passed == True` 且 `105/105` 构件全通过；
+2. `宁高翔 16`（`L=62.3 m`）五阶段离线复现（带自定义封面参数），断言 `verify_calc.passed == True`、两张 V3 DXF（>500 实体）与 6 份 DOCX 均存在、且全部 `.json/.docx/.xlsx/.dxf/.txt` 零 `"宁东湖" / "NDH282"` 跨船泄露及零邦戎错别字；
+3. 仓库洁净度扫描（零追踪 `.dxf/.dwg`、零本机路径硬编码、零邦戎术语错别字）。
 
 ### v6 原地拓扑精修模式（有原院母图 DXF 时最推荐）
 
@@ -200,5 +263,5 @@ python scripts/run_pipeline.py \
 2. **新型值与邦戎真源**：替换 `examples/ndh282_offsets_and_bonjean_ref.json`；若航区或规范版本变化，须复核波高与 `Cb` 截断规则；
 3. **实船 CAD 外轮廓与图框**：从新船总布置/型线 DWG 提取闭合矢量写入新的 `cad_source_extract.json` 并通过 `--cad-source` 指定；
 4. **原院详图模板**：如需替换节点样图，通过 `--cad-details` 指定新的 `cad_template_details_exact.json`；
-5. **固化文案替换**：船名、图号、比例与分舱标注目前按“宁东湖 282”配置，换船时需同步替换图框回填文本。
+5. **固化文案替换**：船名、班级、姓名、学号、指导教师与日期现已支持 CLI 一键覆盖（`--ship-name` / `--class-name` / `--author` / `--student-id` / `--advisor` / `--date`）；多跨舷舱超过 `0.25×L_hold` 时 `calc_bulkheads()` 自动循环折半插入多道制荡舱壁（例如 `宁高翔 16` 的 `Fr40/56/72`）；若强力甲板屈曲 `B01` 需加厚，可在契约 `structural_geometry.t_deck_design_mm` 中指定设计板厚。
 6. **Plan 1 模板模式**：复制 `examples/plan1_ndh282_config.json` 与 `examples/m4_crop_layout.json` 为新船配置（改主窗口、变换、映射、尺寸、新增文本、审计 key_tokens 与裁剪框）；经 `r3_plan1_gate.py` 与 `version_ctl.py` 验收归档。

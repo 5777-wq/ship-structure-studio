@@ -9,9 +9,17 @@ from pathlib import Path
 
 PKG_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LAYOUT_FILE = PKG_ROOT / "examples" / "m4_crop_layout.json"
-DEFAULT_MID_PDF = "中横剖面图-宁东湖282.pdf"
-DEFAULT_BAS_PDF = "基本结构图-宁东湖282.pdf"
-DEFAULT_BAS_PNG = "基本结构图-宁东湖282.png"
+def _default_cad_names(out_dir: Path):
+    tag = "宁东湖282"
+    d1 = Path(out_dir) / "design1_results.json"
+    if os.environ.get("SHIP_STUDIO_SHIP_NAME"):
+        tag = os.environ["SHIP_STUDIO_SHIP_NAME"].replace(" ", "")
+    elif d1.exists():
+        try:
+            tag = str(json.loads(d1.read_text(encoding="utf-8")).get("meta", {}).get("ship") or tag).replace(" ", "")
+        except Exception:
+            pass
+    return f"中横剖面图-{tag}.pdf", f"基本结构图-{tag}.pdf", f"基本结构图-{tag}.png"
 
 
 def load_layout(out_dir, layout=None):
@@ -102,9 +110,10 @@ def make_all(out_dir, layout=None, midship_pdf=None, basic_pdf=None, basic_png=N
     from PIL import Image  # noqa: F401
     out_dir = Path(out_dir)
     layout_cfg, sel = load_layout(out_dir, layout)
-    pdf_mid = Path(midship_pdf) if midship_pdf else out_dir / DEFAULT_MID_PDF
-    pdf_bas = Path(basic_pdf) if basic_pdf else out_dir / DEFAULT_BAS_PDF
-    png_bas = Path(basic_png) if basic_png else out_dir / DEFAULT_BAS_PNG
+    d_mid, d_bas, d_png = _default_cad_names(out_dir)
+    pdf_mid = Path(midship_pdf) if midship_pdf else out_dir / d_mid
+    pdf_bas = Path(basic_pdf) if basic_pdf else out_dir / d_bas
+    png_bas = Path(basic_png) if basic_png else out_dir / d_png
     fig_dir = out_dir / "figs_m4"
     crop_dir = out_dir / "review_crops"
     res = {"layout": sel, "files": [], "skipped": []}

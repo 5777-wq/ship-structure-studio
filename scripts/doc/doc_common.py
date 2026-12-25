@@ -169,6 +169,12 @@ def short_comp_id(cid: str) -> str:
         idx = {"bottom_strake": 1, "top_strake": 2, "stiffener": 3,
                "vertical_girder": 4, "horizontal_girder": 5}[m_bh.group(2)]
         return f"BH{m_bh.group(1)}-{idx}"
+    m_swp = re.match(r"^BH_swash_plate_fr(\d+)$", s)
+    if m_swp:
+        return f"BH-S{m_swp.group(1)}-1"
+    m_sws = re.match(r"^BH_swash_stiffener_fr(\d+)$", s)
+    if m_sws:
+        return f"BH-S{m_sws.group(1)}-2"
     return s
 
 
@@ -432,8 +438,55 @@ def setup_header_footer(doc: Document, header_text: str):
         sec.first_page_footer.paragraphs[0].text = ""
 
 
+def get_doc_meta(spec: Optional[Dict] = None) -> Dict[str, str]:
+    """Return ship/class/cover metadata with priority: env SHIP_STUDIO_* > spec > defaults."""
+    if spec is None:
+        spec_env = os.environ.get("SHIP_STUDIO_SPEC")
+        if spec_env and Path(spec_env).exists():
+            try:
+                spec = json.loads(Path(spec_env).read_text(encoding="utf-8"))
+            except Exception:
+                spec = {}
+        else:
+            d1_path = OUT / "design1_results.json"
+            if d1_path.exists():
+                try:
+                    _d1 = json.loads(d1_path.read_text(encoding="utf-8"))
+                    spec = {"project": {"ship_name": _d1.get("meta", {}).get("ship", ""),
+                                        "class_name": _d1.get("meta", {}).get("class_name", "")}}
+                except Exception:
+                    spec = {}
+            else:
+                spec = {}
+    proj = (spec or {}).get("project", {}) if isinstance(spec, dict) else {}
+    ship_name = os.environ.get("SHIP_STUDIO_SHIP_NAME") or str(proj.get("ship_name") or "宁东湖 282")
+    class_name = os.environ.get("SHIP_STUDIO_CLASS_NAME") or str(proj.get("class_name") or "船海 1 班")
+    author = os.environ.get("SHIP_STUDIO_AUTHOR") or ""
+    student_id = os.environ.get("SHIP_STUDIO_STUDENT_ID") or ""
+    advisor = os.environ.get("SHIP_STUDIO_ADVISOR") or ""
+    date_text = os.environ.get("SHIP_STUDIO_DATE") or "2026 年 12 月"
+    _ga_ref = str((proj.get("drawing_no_ref") or {}).get("ga_lines") or "母型资料")
+    _draw_ref = "4194G" if "4194G" in _ga_ref else _ga_ref
+    return {
+        "ship_name": ship_name,
+        "ship_tag": ship_name.replace(" ", ""),
+        "class_name": class_name,
+        "author": author,
+        "student_id": student_id,
+        "advisor": advisor,
+        "date_text": date_text,
+        "nav_zone": str(proj.get("navigation_zone") or "A级航区"),
+        "load_case": str(proj.get("load_case") or "满载出港工况"),
+        "drawing_ref": _draw_ref,
+    }
+
+
 def add_cover(doc: Document, course: str, title: str, subtitle: str, meta_rows: Sequence[Tuple[str, str]],
-              date_text: str = "2026 年 12 月"):
+              date_text: Optional[str] = None):
+    _dm = get_doc_meta()
+    if date_text is None:
+        date_text = _dm["date_text"]
+
     def cp(text, size, bold=True, cn=FONT_HEI, before=0, after=8, color="000000"):
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -451,14 +504,14 @@ def add_cover(doc: Document, course: str, title: str, subtitle: str, meta_rows: 
     cp(subtitle, 12.5, False, FONT_CN, before=0, after=42, color="333333")
 
     full_rows: List[Tuple[str, str]] = [
-        ("姓    名", ""),
-        ("学    号", ""),
+        ("姓    名", _dm["author"]),
+        ("学    号", _dm["student_id"]),
     ]
     has_teacher = any("教师" in k for k, _ in meta_rows)
     for k, v in meta_rows:
         full_rows.append((k, v))
         if "班" in k and not has_teacher:
-            full_rows.append(("指导教师", ""))
+            full_rows.append(("指导教师", _dm["advisor"]))
     full_rows.append(("编制日期", date_text))
 
     table = doc.add_table(rows=0, cols=2)
@@ -879,8 +932,11 @@ def add_table(doc: Document, headers: Sequence[str], rows: Sequence[Sequence[obj
     return table
 
 
-def add_figure(doc: Document, image_path: Path, fig_caption: str,
+def add_figure(doc: Document, image_path: Optional[Path], fig_caption: str,
                width_cm: float = 14.0, max_height_cm: float = 18.0):
+    if image_path is None or not Path(image_path).exists():
+        cp = caption(doc, f"{fig_caption}（当前为离线无渲染图模式，附图略）", before=3.0, after=4.0)
+        return cp
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.first_line_indent = Cm(0)
@@ -904,12 +960,13 @@ def page_break(doc: Document):
 
 
 def finalize(doc: Document, title: str, subject: str):
+    _dm = get_doc_meta()
     cp = doc.core_properties
     cp.title = title
     cp.subject = subject
-    cp.author = "船海1班"
-    cp.last_modified_by = "船海1班"
-    cp.keywords = "船舶结构设计;宁东湖282;CCS 2026"
+    cp.author = _dm["author"] or _dm["class_name"].replace(" ", "")
+    cp.last_modified_by = cp.author
+    cp.keywords = f"船舶结构设计;{_dm['ship_tag']};CCS 2026"
     cp.comments = ""
 
 
