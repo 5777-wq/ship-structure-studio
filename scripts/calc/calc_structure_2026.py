@@ -1356,7 +1356,8 @@ def calc_engine_room(comps, t_calc):
     a_k, b_k = 2.00, 3.50  # 表2.5.2.2(2)：横骨架式主肋骨制 3 根龙骨
     K_er = a_k * (ratio - 1.1) + b_k
     f_er = 1.0
-    W_er_floor_raw = K_er * s_er * (f_er * d + r_wave) * l_er * l_er
+    W_er_2522 = K_er * s_er * (f_er * d + r_wave) * l_er * l_er
+    W_er_floor_raw = 1.3 * W_er_2522  # §2.14.3.3: 机舱单底实肋板 ≥ 1.3 × §2.5.2.2 计算值（f取1）
     plate_w_er = P.effective_plate_width_mm("primary", l_er, s_er)["width_mm"]
     _er_floor_h = H_DB * 1000.0
     sel_er_floor = select_T_full(W_er_floor_raw, plate_w_er, t_er_bot_act, span_m=l_er,
@@ -1367,11 +1368,12 @@ def calc_engine_room(comps, t_calc):
                                      min_h=int(_er_floor_h), max_h=1200, min_tw=10.0)
     _er_h_act = float(sel_er_floor["profile"]["web_h_mm"])
     add_profile(comps, "ER02_floor", f"机舱单底实肋板（每肋位，高{_er_h_act:.0f}mm）", "机舱单底与主机基座",
-                "§2.5.2.1 + §2.5.2.2",
-                "W=K s (f·d+r)l²；K=a(l1/l−1.1)+b（横骨架主肋骨制3龙骨 a=2.00,b=3.5）；l1/l∈[1.1,1.7]；f=1.0(货舱外)；l取两舷间实际跨距B",
+                "§2.14.3.3 + §2.5.2.1/2.5.2.2",
+                "W≥1.3×K s(f·d+r)l²（§2.14.3.3 机舱单底实肋板放大1.3倍，f=1.0）；K=a(l1/l−1.1)+b（横骨架主肋骨制3龙骨 a=2.00,b=3.5）；l1/l∈[1.1,1.7]；f=1.0(货舱外)；l取两舷间实际跨距B",
                 {"s_m": s_er, "l1_m": l1_er, "l_m": round(l_er, 4),
                  "l1_over_l_raw": round(l1_er / l_er, 4), "l1_over_l_clamped": round(ratio, 4),
                  "a": a_k, "b": b_k, "K": round(K_er, 4), "f": f_er, "d_m": d, "r_m": r_wave,
+                 "W_2_5_2_2_cm3": round(W_er_2522, 3), "factor_2_14_3_3": 1.3,
                  "plate_width_mm": round(plate_w_er, 1)},
                 W_er_floor_raw, sel_er_floor, l_er, plate_w_er, t_er_bot_act,
                 extra={"height_mm": _er_h_act, "qty": int(round(ER_LEN / s_er)), "spacing_m": s_er})
@@ -1394,8 +1396,8 @@ def calc_engine_room(comps, t_calc):
         pass_=bool(A_center_face_act + 1e-9 >= A_center_face_req))))
     comps.append(_finish(dict(
         id="ER04_side_keelsons", name=f"机舱旁内龙骨（y=±{ER_KEEL_OFFSET:.2f}m，共2道，尺寸同实肋板）",
-        group="机舱单底与主机基座", kind="profile_check", clause="§2.5.4.1/4.2",
-        formula_text="旁内龙骨间距≤2.5m；尺寸与该处实肋板相同",
+        group="机舱单底与主机基座", kind="profile_check", clause="§2.14.3.5 + §2.5.4.1/4.2",
+        formula_text="旁内龙骨间距≤2.5m；尺寸与该处实肋板相同（≥1.3×§2.5.2.2）",
         inputs={"y_positions_m": [-ER_KEEL_OFFSET, ER_KEEL_OFFSET], "spacing_center_to_side_m": ER_KEEL_OFFSET,
                 "spacing_side_to_shell_m": round(B / 2 - ER_KEEL_OFFSET, 4), "floor_profile": floor_prof["name"]},
         required=round(W_er_floor_raw, 3), actual=round(sel_er_floor["section"]["W_min_cm3"], 3),
@@ -1702,12 +1704,16 @@ def main():
                     "L/D ≤ 25", {"L_m": L, "D_m": D}, L / D, 25.0, "max", "-")
     add_limit_check(comps, "G02_B_over_D", "宽深比 B/D", "一般规定与布置校核", "§8.1.2.1 / §2.2.1.1",
                     "B/D ≤ 4.0", {"B_m": B, "D_m": D}, B / D, 4.0, "max", "-")
+    _g03_below_total = bool(HOLD_LEN + 1e-9 < 0.65 * L)
     add_limit_check(comps, "G03_cargo_hold_len", "单个货舱长度", "一般规定与布置校核", "§8.1.2.6",
-                    f"单舱≤45m；货舱总长≥0.65L（本船既有实船布置 {HOLD_LEN:.1f}m={HOLD_LEN/L:.3f}L）",
+                    (f"单舱≤45m；货舱总长≥0.65L（本船既有实船布置 {HOLD_LEN:.1f}m={HOLD_LEN/L:.3f}L）" if _g03_below_total
+                     else "单舱≤45m；货舱总长≥0.65L"),
                     {"hold_len_m": HOLD_LEN, "limit_single_m": 45.0, "required_total_m": 0.65 * L,
-                     "note": f"实船货舱总长{HOLD_LEN:.1f}m<{0.65*L:.2f}m，属既有布置"},
+                     "total_below_065L": _g03_below_total,
+                     "note": (f"实船货舱总长{HOLD_LEN:.1f}m<{0.65*L:.2f}m，属既有布置" if _g03_below_total
+                              else f"货舱总长{HOLD_LEN:.1f}m≥{0.65*L:.2f}m")},
                     HOLD_LEN, 45.0, "max", "m",
-                    note_text=f"实船既有布置：单舱 {HOLD_LEN:.1f} m≤45 m 满足要求；总长 {HOLD_LEN:.1f} m<0.65L={0.65*L:.2f} m，按原船总布置尺寸校核")
+                    note_text=(f"实船既有布置：单舱 {HOLD_LEN:.1f} m≤45 m 满足要求；总长 {HOLD_LEN:.1f} m<0.65L={0.65*L:.2f} m，按原船总布置尺寸校核" if _g03_below_total else None))
     add_limit_check(comps, "G04_frame_spacing_cargo", "货舱区肋距/纵骨间距", "一般规定与布置校核",
                     "§1.2.1.4", "L≥50m 时 s≤700mm",
                     {"s_bottom_long_m": S_BOT_LONG, "s_frame_m": S_FRAME_CARGO},
@@ -1810,7 +1816,14 @@ def main():
     n_pass = sum(1 for c in comps if c.get("pass"))
 
     note("material", f"船体结构钢 ReH={REH:g}MPa, K={K_MAT:g}, E={E_STEEL:.2e}MPa, μ={MU:.2f}（契约material）")
-    note("bulk_cargo", (f"重散货 ν={NU_BULK:g}m³/t, φ={PHI_DEG:g}°，已触发 ν≤0.45 重散货 800mm双底/≤2.1m实肋板/1.15倍实肋板厚/5.2s√h+1/内舷骨材加强条款" if HEAVY_BULK else f"一般散货 ν={NU_BULK:g}m³/t, φ={PHI_DEG:g}°（黄砂），未触发 ν≤0.45 重散货 800mm双底/1.15倍实肋板/5.2s√h+1 条款，参数化分支均保留"))
+    _bt_frac = HATCH_B / B
+    if _bt_frac >= 0.70 - 1e-9:
+        _bt_note = (f"；b/B={_bt_frac:.3f}≥0.70，按§8.2.3.3 重散货大舱口船应进行弯扭组合强度校核（本船为重散货分支）"
+                    if HEAVY_BULK else
+                    f"；b/B={_bt_frac:.3f}≥0.70，但按§8.2.3.3 仅船长≥40m且装载集装箱或积载因数ν≤0.45m³/t重散货的大舱口船要求校核弯扭组合强度，本船装载一般散货ν={NU_BULK:g}>0.45，不要求弯扭组合强度校核")
+    else:
+        _bt_note = ""
+    note("bulk_cargo", (f"重散货 ν={NU_BULK:g}m³/t, φ={PHI_DEG:g}°，已触发 ν≤0.45 重散货 800mm双底/≤2.1m实肋板/1.15倍实肋板厚/5.2s√h+1/内舷骨材加强条款" if HEAVY_BULK else f"一般散货 ν={NU_BULK:g}m³/t, φ={PHI_DEG:g}°（黄砂），未触发 ν≤0.45 重散货 800mm双底/1.15倍实肋板/5.2s√h+1 条款，参数化分支均保留") + _bt_note)
     note("double_bottom", f"双底高设计取{H_DB*1000:.0f}mm（原船GA为{H_DB_ORIG_MM:.0f}mm，按§2.6.1.2≥700mm与§8.4.2.4人孔≥150mm边距修正；实肋板{S_FLOOR:.2f}m，水密实肋板{_wt_fr_txt}）")
     note("cargo_hold_length", f"货舱总长{HOLD_LEN:.1f}m={HOLD_LEN/L:.3f}L（§8.1.2.6 建议≥0.65L），单舱{HOLD_LEN:.1f}m≤45m；属既有实船总布置尺寸")
     note("side_frame_span", f"外舷/内舷普通肋骨与强肋骨跨距取l=D-h_db={D:.2f}-{H_DB:.2f}={D-H_DB:.2f}m（下支撑取实肋板内缘/内底上缘z={H_DB:.2f}）；强肋骨跨中设水平撑材×0.6，普通肋骨设1道舷侧纵桁×0.5")

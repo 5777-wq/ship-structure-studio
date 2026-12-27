@@ -422,7 +422,7 @@ def build_comparison(params, geo, section):
          "value_2009": 1.22, "unit": "—",
          "rule_2026": "§8.2.1.1：W1=K·W0；双底双舷且40≤L≤80m取K=1.0",
          "value_2026": 1.0, "delta_note": f"新规范双底双舷{L:.0f}m船无需放大，W1=W0"},
-        {"item": "波浪半波高 r", "rule_2009_template": "旧指导书写死 r=2.5m", "value_2009": 2.5, "unit": "m",
+        {"item": "波浪半波高 r", "rule_2009_template": "《船舶结构设计1》指导书口径 r=2.5 m", "value_2009": 2.5, "unit": "m",
          "rule_2026": "§1.2.1.6：A级航区 r=1.25m", "value_2026": 1.25, "delta_note": "2026 A级波浪附加弯矩显著降低"},
         {"item": "波浪附加弯矩 Mw", "rule_2009_template": "旧模板未按2026 §2.2.4.5 K_w公式",
          "value_2009": None, "unit": "kN·m",
@@ -454,6 +454,24 @@ def build_comparison(params, geo, section):
          "value_2026": _max_sp_a, "delta_note": _sw_note},
     ]
     return rows
+
+def _fmt_inputs_readable(c: Dict) -> str:
+    inp = c.get("inputs") or {}
+    if not isinstance(inp, dict) or not inp:
+        return "—"
+    parts = []
+    for k, v in inp.items():
+        if v is None or k == "note":
+            continue
+        if isinstance(v, float):
+            sv = f"{v:.4f}".rstrip("0").rstrip(".")
+        elif isinstance(v, list):
+            sv = "[" + ",".join(f"{x:.2f}".rstrip("0").rstrip(".") if isinstance(x, float) else str(x) for x in v) + "]"
+        else:
+            sv = str(v)
+        parts.append(f"{k}={sv}")
+    return "；".join(parts) if parts else "—"
+
 
 def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional[Dict] = None):
     wb = Workbook()
@@ -502,7 +520,7 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional
             continue
         required = c.get("required_mm", c.get("required"))
         actual = c.get("actual_mm", c.get("actual"))
-        detail = json.dumps(c.get("inputs", {}), ensure_ascii=False)[:260]
+        detail = _fmt_inputs_readable(c)[:400]
         rows2.append([c["id"], c["name"], c["clause"], c["formula_text"], detail,
                       required, actual,
                       (round(actual - required, 3) if isinstance(actual, (int, float)) and isinstance(required, (int, float)) else None),
@@ -537,9 +555,9 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional
             prof_name = (c.get("extra", {}).get("profile") or {}).get("name", "") if isinstance(c.get("extra"), dict) else ""
         elif k == "profile_check":
             if isinstance(c.get("actual"), dict):
-                prof_name = c.get("inputs", {}).get("actual", c.get("inputs", {}).get("face", "见摘要"))
+                prof_name = c.get("inputs", {}).get("actual", c.get("inputs", {}).get("face", "—"))
             else:
-                prof_name = c.get("inputs", {}).get("actual", "见 inputs/extra")
+                prof_name = c.get("inputs", {}).get("actual", "—")
         elif k == "stiffener_equiv":
             prof_name = c.get("inputs", {}).get("vertical_girder_profile", c.get("inputs", {}).get("strong_frame_profile", ""))
         req = c.get("required_W_cm3", c.get("required"))
@@ -547,10 +565,13 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional
         util = c.get("utilization")
         aweb = f"{c.get('a_web_actual_cm2')}/{c.get('a_web_required_cm2')}" if k == "stiffener" else None
         ht = c.get("h_over_t", (c.get("extra") or {}).get("h_t") if isinstance(c.get("extra"), dict) else None)
-        detail = json.dumps(c.get("inputs", {}), ensure_ascii=False)[:300]
+        detail = _fmt_inputs_readable(c)[:400]
+        _status3 = "PASS" if c.get("pass") else "FAIL"
+        if c.get("id") == "G03_cargo_hold_len" and (c.get("inputs") or {}).get("total_below_065L"):
+            _status3 = "单舱满足(总长实船约束)"
         rows3.append([c["id"], c["name"], c.get("group", ""), c.get("clause", ""),
                       req, prof_name, wact, util, aweb, ht, detail,
-                      "PASS" if c.get("pass") else "FAIL", c.get("note", "")])
+                      _status3, c.get("note", "")])
     write_table(ws3, 4, headers3, rows3)
     for j, w in enumerate([18, 36, 16, 28, 13, 22, 13, 10, 16, 9, 48, 8, 30], 1):
         ws3.column_dimensions[chr(64 + j)].width = w
@@ -664,26 +685,84 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional
         rr += 1
     r_b = rr + 1
     ws4.cell(row=r_b, column=1, value="三、屈曲强度校核（§2.2.5）").font = bold
-    headers_b = ["ID", "校核项", "条款", "σE或τE(MPa)", "σcr或τcr(MPa)", "压/剪应力(MPa)",
-                 "要求临界(MPa)", "比值", "判定", "说明"]
+    headers_b = ["ID", "校核项", "条款", "σE或τE(MPa)", "σcr或τcr(MPa)", "工作应力(MPa)",
+                 "允许应力(MPa)", "利用率", "判定", "说明"]
     rows_b = []
     for b in out["buckling"]:
         se = b.get("sigma_E_MPa", b.get("tau_E_MPa"))
         sc = b.get("sigma_cr_MPa", b.get("tau_cr_MPa"))
         comp = b.get("sigma_comp_MPa", b.get("tau_actual_max_MPa", None))
-        req_cr = b.get("required_cr_MPa", comp)
-        rows_b.append([b["id"], b["name"], b["clause"], se, sc, comp, req_cr,
-                       b.get("ratio"), "PASS" if b["pass"] else "FAIL", b.get("branch", "")])
+        rows_b.append([b["id"], b["name"], b["clause"], se, sc, comp, None, None, None, b.get("branch", "")])
     end_b = write_table(ws4, r_b + 1, headers_b, rows_b)
+    for idx_b, b in enumerate(out["buckling"]):
+        br = r_b + 2 + idx_b
+        bid = b["id"]
+        if bid == "B01_strength_deck_panel":
+            ws4.cell(row=br, column=7, value=b["governing_allow_MPa"])
+        elif bid in ("B06_bottom_longitudinal", "B07_inner_bottom_longitudinal"):
+            ws4.cell(row=br, column=7, value=f"=E{br}/1.35")
+        else:
+            ws4.cell(row=br, column=7, value=f"=E{br}")
+        ws4.cell(row=br, column=8, value=f"=F{br}/G{br}")
+        ws4.cell(row=br, column=9, value=f'=IF(F{br}<=G{br},"PASS","FAIL")')
+        for col_i, fmt_s in ((4, "0.000"), (5, "0.000"), (6, "0.000"), (7, "0.000"), (8, "0.0000")):
+            ws4.cell(row=br, column=col_i).number_format = fmt_s
     ws4.cell(row=end_b + 1, column=1, value="屈曲项通过数")
     ws4.cell(row=end_b + 1, column=2, value=f'=COUNTIF(I{r_b+2}:I{end_b},"PASS")')
+    stiff = out.get("deck_beam_stiffness_22512")
+    if stiff:
+        r_s = end_b + 3
+        ws4.cell(row=r_s, column=1, value="四、支撑横骨架式强力甲板板格普通横梁刚度校核（§2.2.5.12）").font = bold
+        s_hdr = ["构件", "条款", "参数", "要求I(cm⁴)", "实取I(cm⁴)", "判定", "说明"]
+        for j, h in enumerate(s_hdr, 1):
+            ws4.cell(row=r_s + 1, column=j, value=h)
+        style_header(ws4, r_s + 1, len(s_hdr))
+        sr = r_s + 2
+        s_vals = [
+            f"P27 甲板横梁 ({stiff['profile']})", stiff["clause"],
+            f"l={stiff['l_m']:.2f}m, s={stiff['s_m']:.2f}m, t={stiff['t_mm']:.1f}mm, n={stiff['n']}, χn={stiff['chi_n']:.3f}, φ={stiff['phi']:.1f}",
+            stiff["I_req_cm4"], stiff["I_act_cm4"], f'=IF(E{sr}>=D{sr},"PASS","FAIL")',
+            f"σ0={stiff['sigma_0_MPa']:.2f} MPa≤ReH/2，裕度 {stiff['ratio_act_over_req']:.1f} 倍",
+        ]
+        for j, v in enumerate(s_vals, 1):
+            cell = ws4.cell(row=sr, column=j, value=v)
+            cell.border = border
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+        ws4.cell(row=sr, column=4).number_format = "0.00"
+        ws4.cell(row=sr, column=5).number_format = "0.00"
+    cg = out.get("coaming_girder_2841")
+    if cg:
+        r_c = (end_b + 7) if stiff else (end_b + 3)
+        ws4.cell(row=r_c, column=1, value="五、舱口边甲板纵桁（含围板）偏保守复核（§2.8.4.1(1) / §2.8.4.2）").font = bold
+        c_hdr = ["口径", "条款", "参数说明", "要求W(cm³)", "实取W顶(cm³)", "判定", "惯性矩I(cm⁴)"]
+        for j, h in enumerate(c_hdr, 1):
+            ws4.cell(row=r_c + 1, column=j, value=h)
+        style_header(ws4, r_c + 1, len(c_hdr))
+        cr_rows = [
+            (f"外舷保守口径 (B1={cg['outer']['B1_m']:.2f} m)", "§2.8.4.1(1)",
+             f"l={cg['L1_m']:.2f}m, b1/2={cg['outer']['b1_half_m']:.2f}m, F1={cg['outer']['F1_m2']:.3f}m², F2={cg['outer']['F2_m2']:.3f}m², F3={cg['outer']['F3_m2']:.3f}m², δ={cg['outer']['delta']:.3f}, α={cg['outer']['alpha']:.3f}, β={cg['outer']['beta']:.3f}, P={cg['outer']['P_t']:.3f}t；不计内舷板",
+             cg["outer"]["W_req_cm3"], cg["W_top_cm3"], f"实有{cg['I_act_cm4']:.0f}≥2.75Wl={cg['outer']['I_req_cm4']:.0f}"),
+            (f"内舷壁口径 (B1={cg['inner']['B1_m']:.2f} m)", "§2.8.4.1(1)",
+             f"l={cg['L1_m']:.2f}m, b1/2={cg['inner']['b1_half_m']:.2f}m, F1={cg['inner']['F1_m2']:.3f}m², F2={cg['inner']['F2_m2']:.3f}m², F3={cg['inner']['F3_m2']:.3f}m², δ={cg['inner']['delta']:.3f}, α={cg['inner']['alpha']:.3f}, β={cg['inner']['beta']:.3f}, P={cg['inner']['P_t']:.3f}t；不计内舷板",
+             cg["inner"]["W_req_cm3"], cg["W_top_cm3"], f"实有{cg['I_act_cm4']:.0f}≥2.75Wl={cg['inner']['I_req_cm4']:.0f}"),
+        ]
+        for idx_c, (lbl, cls_s, p_desc, w_req, w_act, i_note) in enumerate(cr_rows):
+            rc = r_c + 2 + idx_c
+            row_vals = [lbl, cls_s, p_desc, w_req, w_act, f'=IF(E{rc}>=D{rc},"PASS","FAIL")', i_note]
+            for j, v in enumerate(row_vals, 1):
+                cell = ws4.cell(row=rc, column=j, value=v)
+                cell.border = border
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+            ws4.cell(row=rc, column=4).number_format = "0.0"
+            ws4.cell(row=rc, column=5).number_format = "0.0"
+    ws4.freeze_panes = "A5"
     for col, w in zip("ABCDEFGHIJ", [24, 36, 22, 16, 16, 15, 16, 10, 8, 40]):
         ws4.column_dimensions[col].width = w
 
     # ---------------- Sheet 5 ----------------
     ws5["A1"] = "CCS 2026 与 2009 旧模板主要公式与规定对比（同船同 Cb）"
     ws5["A1"].font = title_font
-    headers5 = ["项目", "2009旧模板/旧指导书", "2009数值", "单位", "CCS 2026 条款与公式",
+    headers5 = ["项目", "2009旧模板/指导书口径", "2009数值", "单位", "CCS 2026 条款与公式",
                 "本船2026计算/实取", "差异说明"]
     rows5 = []
     for c in out["comparison_2009"]:
@@ -930,6 +1009,87 @@ def main():
             b["tau_actual_max_MPa"] = max(shear_v_d["tau_inner_MPa"], shear_v["tau_inner_MPa"], shear_s["tau_inner_MPa"])
             b["pass"] = bool(b["tau_cr_MPa"] + 1e-9 >= b["tau_actual_max_MPa"])
             b["ratio"] = round(b["tau_actual_max_MPa"] / b["tau_cr_MPa"], 4)
+    # §2.2.5.12 支撑横骨架式强力甲板板格的横向普通骨材（P27）刚度校核
+    l_bs = geo["deck_strip_width_m"]
+    s_bs = geo["s_frame_m"]
+    t_bs = geo["t_deck_mm"]
+    u0_bs = 1.25
+    n_bs = 2
+    chi_n_bs = 0.304
+    sigma_0_bs = (PI2 * E_STEEL / (12.0 * (1.0 - MU ** 2))) * (t_bs / (s_bs * 1000.0)) ** 2
+    phi_bs = 1.0 if sigma_0_bs <= 0.5 * REH else (REH / sigma_0_bs) * (1.0 - REH / (4.0 * sigma_0_bs))
+    I_req_22512 = (1.0 / (u0_bs ** 4)) * ((l_bs / s_bs) ** 3) * (l_bs * (t_bs ** 3) / (12.0 * (1.0 - MU ** 2))) * chi_n_bs * (phi_bs / 10.0)
+    ord_prof_bs = geo["ordinary_frame_profile"]
+    sec_bs = P.section_with_plate(ord_prof_bs, s_bs * 1000.0, t_bs)
+    I_act_22512 = sec_bs["I_cm4"]
+    deck_beam_stiffness_22512 = {
+        "clause": "§2.2.5.12",
+        "profile": ord_prof_bs["name"].replace("x", "×"),
+        "l_m": round(l_bs, 3), "s_m": round(s_bs, 3), "t_mm": round(t_bs, 2),
+        "u0": u0_bs, "n": n_bs, "chi_n": chi_n_bs,
+        "sigma_0_MPa": round(sigma_0_bs, 3), "phi": round(phi_bs, 4),
+        "I_req_cm4": round(I_req_22512, 2), "I_act_cm4": round(I_act_22512, 2),
+        "ratio_act_over_req": round(I_act_22512 / I_req_22512, 2),
+        "pass": bool(I_act_22512 + 1e-9 >= I_req_22512),
+    }
+    # §2.8.4.1(1) / §2.8.4.2 舱口边甲板纵桁（含连续舱口围板）偏保守复核（完全不计内舷板）
+    def _eval_2841(B1_val):
+        b_h = geo["hatch_b_m"]; L1_h = geo["hold_len_m"]; l0_h = geo["hatch_len_m"]
+        l1_h = (L1_h - l0_h) / 2.0
+        d_h = clamp(b_h / B1_val, 0.4, 0.8)
+        a_h = clamp(l0_h / L1_h, 0.4, 0.8)
+        bt_h = clamp(L1_h / B1_val, 0.5, 1.5)
+        k1_h = 2.54 - 2.464 * d_h
+        k2_h = -0.275 + 2.04 * a_h
+        k3_h = 2.0 - bt_h
+        b1_h = (B1_val - b_h) / 2.0
+        b1_half = b1_h / 2.0
+        F1_h = (l0_h / 2.0 + l1_h) * b1_half
+        F2_h = l1_h * (b_h / 2.0)
+        F3_h = (l0_h / 2.0) * (b_h / 2.0)
+        P_h = 2.0 * ((F1_h + F2_h) * 1.45 * 0.50 + F3_h * 0.25)
+        W_h = 3.6 * k1_h * k2_h * k3_h * P_h * L1_h
+        I_h = 2.75 * W_h * L1_h
+        return {"B1_m": round(B1_val, 2), "b1_m": round(b1_h, 3), "b1_half_m": round(b1_half, 3),
+                "delta": round(d_h, 4), "alpha": round(a_h, 4), "beta": round(bt_h, 4),
+                "k1": round(k1_h, 4), "k2": round(k2_h, 4), "k3": round(k3_h, 4),
+                "F1_m2": round(F1_h, 3), "F2_m2": round(F2_h, 3), "F3_m2": round(F3_h, 3),
+                "P_t": round(P_h, 3), "W_req_cm3": round(W_h, 1), "I_req_cm4": round(I_h, 0)}
+
+    _p23_cg = next((c for c in struct.get("components", []) if c.get("id") == "P23_coaming_horiz_stiffener"), None)
+    _p23_prof = ((_p23_cg or {}).get("actual") or {}).get("profile", {})
+    _hst_h_cm = float(_p23_prof.get("h_mm", 120.0)) / 10.0
+    _hst_t_cm = float(_p23_prof.get("t_mm", 5.0)) / 10.0
+    _hst_z_cm = geo["t_deck_mm"] / 10.0 + 0.5 * geo["coaming_height_m"] * 100.0
+    _rects_cg = [
+        (geo["deck_strip_width_m"] * 100.0, geo["t_deck_mm"] / 10.0, 0.5 * geo["t_deck_mm"] / 10.0),
+        (geo["t_coaming_mm"] / 10.0, (geo["coaming_height_m"] * 1000.0 - geo["coaming_flange_mm"][1]) / 10.0,
+         geo["t_deck_mm"] / 10.0 + 0.5 * (geo["coaming_height_m"] * 1000.0 - geo["coaming_flange_mm"][1]) / 10.0),
+        (geo["coaming_flange_mm"][0] / 10.0, geo["coaming_flange_mm"][1] / 10.0,
+         geo["t_deck_mm"] / 10.0 + geo["coaming_height_m"] * 100.0 - 0.5 * geo["coaming_flange_mm"][1] / 10.0),
+        (_hst_h_cm, _hst_t_cm, _hst_z_cm),
+    ]
+    _A_cg = sum(bw * bh for bw, bh, _ in _rects_cg)
+    _zn_cg = sum(bw * bh * zc for bw, bh, zc in _rects_cg) / _A_cg
+    _I_cg = sum(bw * bh * (zc - _zn_cg) ** 2 + bw * (bh ** 3) / 12.0 for bw, bh, zc in _rects_cg)
+    _zmax_cg = max(zc + 0.5 * bh for _, bh, zc in _rects_cg)
+    _zmin_cg = min(zc - 0.5 * bh for _, bh, zc in _rects_cg)
+    _W_top_cg = _I_cg / (_zmax_cg - _zn_cg)
+    _W_bot_cg = _I_cg / (_zn_cg - _zmin_cg)
+    _cg_outer = _eval_2841(geo["B"])
+    _cg_inner = _eval_2841(geo["b_inner_m"])
+    coaming_girder_2841 = {
+        "clause": "§2.8.4.1(1) + §2.8.4.2",
+        "L1_m": round(geo["hold_len_m"], 2), "l0_m": round(geo["hatch_len_m"], 2), "b_m": round(geo["hatch_b_m"], 2),
+        "A_cm2": round(_A_cg, 1), "z_na_cm": round(_zn_cg, 2),
+        "I_act_cm4": round(_I_cg, 0), "W_top_cm3": round(_W_top_cg, 1), "W_bot_cm3": round(_W_bot_cg, 1),
+        "outer": _cg_outer, "inner": _cg_inner,
+        "W_req_outer_cm3": _cg_outer["W_req_cm3"], "I_req_outer_cm4": _cg_outer["I_req_cm4"], "P_outer_t": _cg_outer["P_t"],
+        "W_req_inner_cm3": _cg_inner["W_req_cm3"], "I_req_inner_cm4": _cg_inner["I_req_cm4"],
+        "ratio_outer": round(_cg_outer["W_req_cm3"] / _W_top_cg, 4),
+        "pass": bool(_W_top_cg >= _cg_outer["W_req_cm3"] and _I_cg >= _cg_outer["I_req_cm4"]),
+    }
+
     comp = build_comparison(params, geo, section)
     # 汇总
     W_ok = (W_bottom >= params["W0"] and W_deck_vd >= params["W0"] and I >= params["I0"])
@@ -950,6 +1110,16 @@ def main():
         {"key": "buckling_envelope", "text": "屈曲按表2.2.5.2折减板厚：强力甲板/围板Δt=clamp(0.10t,0.7,2.0)，船底/内底/舷侧Δt=clamp(0.15t,0.7,2.25)，内舷板(一面干舱一面液舱)Δt=clamp(0.08t,0.6,1.5)；板格/纵骨临界应力按§2.2.5.5/5.6/5.7/5.8/5.9/5.10，横骨架式强力甲板板格按§2.2.5.11 σu=(1−2Cy)σE+CyReH且允许压应力≤0.8σu；全部项要求通过。"},
         {"key": "excel_formulas", "text": "Excel中W0、I0、Mw、Fw、剖面合计、W与应力判定等均为动态公式（=...），并同时保留Python计算值供核对；无任何#REF!/#DIV/0!/#VALUE!/#NAME?错误。"},
     ]
+    _coam_extra = (
+        f"；按§8.8.5.3连续舱口围板与内舷板布置于同一平面并由内舷板连续支承，且开口线外侧甲板宽{geo['deck_strip_width_m']:.2f}m<2.0m（§8.8.3.1无需另设甲板纵桁）；"
+        f"同时按§2.8.4.1(1)偏保守复核（不计内舷板，仅计围板与{geo['deck_strip_width_m']:.2f}m甲板条），按图2.8.4.1（单侧b1=(B1−b)/2={_cg_outer['b1_m']:.2f}m、b1/2={_cg_outer['b1_half_m']:.2f}m，"
+        f"F1={_cg_outer['F1_m2']:.3f}m²、F2={_cg_outer['F2_m2']:.3f}m²、F3={_cg_outer['F3_m2']:.3f}m²），实有W顶={_W_top_cg:.1f} cm³≥W需={coaming_girder_2841['W_req_outer_cm3']:.1f} cm³（两内舷壁口径{coaming_girder_2841['W_req_inner_cm3']:.1f} cm³），"
+        f"惯性矩I={_I_cg:.0f} cm⁴≥{coaming_girder_2841['I_req_outer_cm4']:.0f} cm⁴（§2.8.4.2→§2.8.3.3，2.75Wl），双口径均满足")
+    for _a in assumptions:
+        if _a.get("key") == "hatch_coaming":
+            _a["text"] = str(_a.get("text", "")) + _coam_extra
+            break
+
     out = {
         "meta": {
             "schema": "design2_results_v1",
@@ -968,6 +1138,8 @@ def main():
         "section": section,
         "stress": stress,
         "buckling": buckling,
+        "deck_beam_stiffness_22512": deck_beam_stiffness_22512,
+        "coaming_girder_2841": coaming_girder_2841,
         "comparison_2009": comp,
         "closure": {
             "W_bottom_ge_W0": bool(W_bottom >= params["W0"]),

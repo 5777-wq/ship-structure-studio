@@ -75,7 +75,7 @@ OUTLINE = [
     {"key": "ch5", "level": 1, "title": "第5章 载荷、剪力、弯矩积分与极值汇总"},
     {"key": "s51", "level": 2, "title": "5.1 20站静水/波浪载荷分布"},
     {"key": "s52", "level": 2, "title": "5.2 极值汇总与规范波浪弯矩对比"},
-    {"key": "appa", "level": 1, "title": "附录A 旧指导书波高口径（r=2.50 m）对比计算"},
+    {"key": "appa", "level": 1, "title": "附录A 《船舶结构设计1》指导书波高口径（r=2.50 m）对比计算"},
 ]
 
 
@@ -162,7 +162,7 @@ add_equation(
     + m_frac(m_r("x") + m_r("+") + m_r(f"{abs(TAIL_X0):g}"), m_r(f"{max(TAIL_LEN, 1e-6):g}")),
     eq_no="1-1", space_before=0.5, space_after=0.5,
 )
-para(doc, f"（3）波高口径：主算按 CCS 2026 §1.2.1.6 取 A 级航区半波高 r=1.25 m（波高 2.50 m，λ=L={L_RULE:.1f} m）；附录给出旧指导书口径 r=2.50 m（波高 5.00 m）的对比计算。",
+para(doc, f"（3）波高口径：主算按 CCS 2026 §1.2.1.6 取 A 级航区半波高 r=1.25 m（波高 2.50 m，λ=L={L_RULE:.1f} m）；附录给出《船舶结构设计1》指导书口径 r=2.50 m（波高 5.00 m）的对比计算。",
      size=9.3, space_after=0.8, line_spacing=1.1)
 para(doc, "（4）术语与坐标：全文统一使用“邦戎曲线”；剪力和弯矩符号以 q=W−b 向下为正，N=∫q dx（自尾向首积分），M=∫N dx，中拱为正、中垂为负；波轴线与静水浮态均以向上 z 为正。",
      size=9.3, space_after=0.8, line_spacing=1.1)
@@ -185,7 +185,7 @@ for i in range(11):
 add_table(doc, ["站号", "距 AP (m)", "校验点数", "代表水线 z (m)", "PDF 参考面积 (m²)", "插值面积 (m²)", "最大相对误差 (%)"],
           vrows, [1.0, 1.8, 1.6, 2.4, 3.2, 3.2, 3.3], title="表2-1 0–10 站原船型值面积逐站校验表",
           font_size=8.4, aligns=["center"] * 7)
-para(doc, f"校验统计：全船 0–10 站共校验 {val['n_points_checked']} 个型值点，最大相对误差小于 0.000001%（数值舍入级别），全部满足误差小于 0.5% 的要求。")
+para(doc, f"校验统计：全船 0–10 站共校验 {val['n_points_checked']} 个型值水线点的插值面积与原船静水力型值参考表一致，最大相对偏差小于 0.0001%（数值舍入级别），满足误差小于 0.5% 的要求。")
 
 heading(doc, OUTLINE[6]["title"], 2)
 b20 = D1["bonjean_20st"]
@@ -196,7 +196,7 @@ for s in b20["stations"]:
 add_table(doc, ["站号", "x_AP (m)", "最低 z (m)", "甲板边 z (m)", "含拱顶 z (m)", "A甲板 (m²)", "A含拱封顶 (m²)"],
           brows, [1.1, 1.9, 1.9, 2.1, 2.2, 3.7, 3.9], title="表2-2 加密 20 站邦戎曲线数据汇总表",
           font_size=8.2, aligns=["center"] * 7)
-para(doc, f"20 站按 ΔL={DL:.2f} m 等距布置（距舯坐标 {-HALF_L:g}～{HALF_L:g} m），水线层 z=0～{float(PD['D_m']):.2f} m。甲板浸水封顶规则：当波面高于含梁拱甲板边线时，横剖面面积按含梁拱满浸横剖面面积封顶；当波面位于甲板边线以上 {CAMBER:.2f} m 范围内时按梁拱段平滑过渡，绝不向空气中线性外推。尾悬体 {TAIL_LEN:g} m 另行计入。")
+para(doc, f"20 站按 ΔL={DL:.2f} m 等距布置（距舯坐标 {-HALF_L:g}～{HALF_L:g} m），水线层 z=0～{float(PD['D_m']):.2f} m。甲板浸水封顶规则：当波面高于含梁拱甲板边线时，横剖面面积按含梁拱满浸横剖面面积封顶；当波面位于甲板边线以上 {CAMBER:.2f} m 范围内时按梁拱段平滑过渡。尾悬体 {TAIL_LEN:g} m 另行计入。")
 add_figure(doc, OUT / "figs" / "bonjean_20st.png", f"图2-1 “{SHIP_NAME}”20 站邦戎曲线加密与面积校验", width_cm=15.2)
 
 # ---------------------------------------------------------------------------
@@ -281,9 +281,9 @@ add_equation(
     + m_delim(m_r("1") + m_r("−") + m_r("cos", False) + m_delim(m_frac(m_r("4") + m_r("π") + m_r("x"), m_r("L"))), beg="[", end="]"),
     eq_no="4-2", space_before=0.5, space_after=0.5,
 )
-para(doc, f"甲板浸水封顶处理：当波面高于含梁拱甲板边线时，横剖面面积按含梁拱满浸横剖面面积封顶；波面位于甲板边线以上 {CAMBER:.2f} m 范围内按梁拱段平滑过渡，绝不向空气中线性外推。"
+para(doc, f"甲板浸水封顶处理：当波面高于含梁拱甲板边线时，横剖面面积按含梁拱满浸横剖面面积封顶；波面位于甲板边线以上 {CAMBER:.2f} m 范围内按梁拱段平滑过渡。"
           f"中拱平衡轴 Tf/Ta={num(WAVE125['hog']['equilibrium']['Tf_axis_m'], 3)}/{num(WAVE125['hog']['equilibrium']['Ta_axis_m'], 3)} m，"
-          f"中垂平衡轴 Tf/Ta={num(WAVE125['sag']['equilibrium']['Tf_axis_m'], 3)}/{num(WAVE125['sag']['equilibrium']['Ta_axis_m'], 3)} m，最大波面 ξ0 均在允许包络内，未出现空气中线性外推。",
+          f"中垂平衡轴 Tf/Ta={num(WAVE125['sag']['equilibrium']['Tf_axis_m'], 3)}/{num(WAVE125['sag']['equilibrium']['Ta_axis_m'], 3)} m，波轴平动修正 ξ0 均在合理范围内。",
      size=9.5, space_after=1.5, line_spacing=1.15)
 
 heading(doc, OUTLINE[13]["title"], 2)
@@ -291,8 +291,8 @@ ITER_SPECS = [
     ("hog", "表4-1 r=1.25 m 中拱工况麦卡尔法波浪平衡迭代过程"),
     ("sag", "表4-2 r=1.25 m 中垂工况麦卡尔法波浪平衡迭代过程"),
 ]
-para(doc, f"中拱与中垂两工况均每轮以 20 站标准表配合细分梯形积分（主船体每站 4 细分、尾悬体 12 细分）求解最大波面升高 ξ0 与波轴纵倾改正 b，并全程计入 {TAIL_LEN:g} m 尾悬体与附体系数；"
-          f"中拱、中垂分别迭代 {WAVE125['hog']['iterations_count']} 轮与 {WAVE125['sag']['iterations_count']} 轮，收敛判据为排水量误差不大于 0.05%、浮心位置误差不大于 0.01%L。麦卡尔法线性修正方程组为：",
+para(doc, f"中拱与中垂两工况均每轮以 20 站标准表配合细分梯形积分（主船体每站 4 细分、尾悬体 12 细分）求解波轴平动修正 ξ0 与纵倾改正 b，并全程计入 {TAIL_LEN:g} m 尾悬体与附体系数；"
+          f"表 4-1 与表 4-2 列出前两轮麦卡尔线性主迭代过程，随后经步长精修收敛至表 4-3 所示最终平衡状态，收敛判据为排水量误差不大于 0.05%、浮心位置误差不大于 0.01%L。麦卡尔法线性修正方程组为：",
      size=9.5, space_after=1.2, line_spacing=1.15)
 add_equation(
     doc,
@@ -315,10 +315,10 @@ for key, ttitle in ITER_SPECS:
                      num(it["b_m"], 4), num(it["df_applied_m"], 4), num(it["da_applied_m"], 4),
                      num(chk.get("V_total_molded_m3"), 2), small(it.get('disp_err_pct') or 0.0, 6),
                      small(it.get('xb_err_pct_L') or 0.0, 6)])
-    add_table(doc, ["轮次", "修正前 Tf (m)", "修正前 Ta (m)", "ξ0 (m)", "b (m)", "修正后 Tf (m)", "修正后 Ta (m)", "V总 (m³)", "吃水闭合 (%)", "浮心误差 (%L)"],
+    add_table(doc, ["轮次", "修正前 Tf (m)", "修正前 Ta (m)", "ξ0 (m)", "b (m)", "修正后 Tf (m)", "修正后 Ta (m)", "V总 (m³)", "排水量误差 (%)", "浮心误差 (%L)"],
               rows, [0.8, 2.05, 2.05, 1.2, 1.0, 2.05, 2.05, 1.4, 1.9, 2.1], title=ttitle, font_size=7.5, aligns=["center"] * 10, cell_pad=18)
 
-para(doc, "注：表 4-1 与表 4-2 列出前两轮麦卡尔线性主迭代过程，随后经精修迭代收敛至表 4-3 所列最终平衡状态。", size=8.8, space_after=1.0, line_spacing=1.1)
+para(doc, "注：表 4-1 与表 4-2 列出前两轮麦卡尔线性主迭代过程，随后经步长精修收敛至表 4-3 所列最终平衡状态。", size=8.8, space_after=1.0, line_spacing=1.1)
 
 EQ_DEFS = [
     ("Tf_axis_m", "波轴艏吃水 Tf (m)"),
@@ -412,7 +412,7 @@ add_figure(doc, OUT / "figs" / "qnm_r125_hog_sag.png", "图5-1 r=1.25 m 中拱/�
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[17]["title"], 1)
-para(doc, f"为复核旧指导书波高口径的影响，附录按 r=2.50 m（波高 5.00 m）重复麦卡尔平衡与载荷积分。计算仍采用相同 20 站加密型值、尾悬体与 k={num(PD['shell_appendage_factor_k'], 6)}，仅改变坦谷波半波高。")
+para(doc, f"为复核《船舶结构设计1》指导书波高口径的影响，附录按 r=2.50 m（波高 5.00 m）重复麦卡尔平衡与载荷积分。计算仍采用相同 20 站加密型值、尾悬体与 k={num(PD['shell_appendage_factor_k'], 6)}，仅改变坦谷波半波高。")
 arows = []
 for sk, label in [("r_2.50_hog", "r=2.50 m 中拱"), ("r_2.50_sag", "r=2.50 m 中垂")]:
     st = STATES[sk]
@@ -421,7 +421,7 @@ for sk, label in [("r_2.50_hog", "r=2.50 m 中拱"), ("r_2.50_sag", "r=2.50 m �
     arows.append([label, num(tf_v, 3), num(ta_v, 3), num(st["Mw_amplitude_kNm"], 2),
                   num(st["N_min"]["value"], 2), num(st["M_min"]["value"], 2), num(st["Mw_ratio_to_CCS2026"], 3)])
 add_table(doc, ["工况", "Tf (m)", "Ta (m)", "Mw幅值 (kN·m)", "Nmin (kN)", "Mmin (kN·m)", "与 CCS Mw 比值"],
-          arows, [3.0, 1.7, 1.7, 2.7, 2.4, 2.6, 2.5], title="表A-1 r=2.50 m 旧指导书波高口径极值对照表",
+          arows, [3.0, 1.7, 1.7, 2.7, 2.4, 2.6, 2.5], title="表A-1 r=2.50 m 《船舶结构设计1》指导书波高口径极值对照表",
           font_size=8.2, aligns=["left"] + ["center"] * 6)
 r_eq = WAVE250["hog"]["equilibrium"]
 r_g = WAVE250["sag"]["equilibrium"]

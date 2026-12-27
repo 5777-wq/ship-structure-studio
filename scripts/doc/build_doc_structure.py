@@ -34,6 +34,9 @@ CM = {c["id"]: c for c in S["components"]}
 GEO = S["design_geometry"]
 PAR = D2["parameters"]
 _N_COMPS = int(S["meta"]["component_count"])
+_G03_COMP = CM.get("G03_cargo_hold_len") or {}
+_G03_EXC = bool((_G03_COMP.get("inputs") or {}).get("total_below_065L"))
+_N_FULL = _N_COMPS - (1 if _G03_EXC else 0)
 _SW_FR = GEO.get("swash_frame", 46)
 _SW_PID = GEO.get("swash_plate_id") or (f"BH_swash_plate_fr{_SW_FR}" if _SW_FR is not None else None)
 _SW_SID = GEO.get("swash_stiff_id") or (f"BH_swash_stiffener_fr{_SW_FR}" if _SW_FR is not None else None)
@@ -322,7 +325,10 @@ heading(doc, OUTLINE[1]["title"], 2)
 para(doc, f"本计算书依据 CCS《钢质内河船舶建造规范》（2026）第 1、2、8 章，对“{SHIP_NAME}”{LC_SHORT}（内河 A 级航区）进行全船横向构件规范计算与选型。"
           f"主尺度为 L={dfmt(GEO['L'],2)} m、B={dfmt(GEO['B'],2)} m、D={dfmt(GEO['D'],2)} m、d={dfmt(GEO['d'],2)} m、r={dfmt(GEO['r'],2)} m、"
           f"Cb(rule)={dfmt(GEO['Cb_rule'],3)}（实船 Cb={dfmt(PAR['Cb_actual'],3)}）；一般强度船体结构钢 ReH=235 MPa、K=1.0、E=2.06×10⁵ MPa、μ=0.30。")
-para(doc, f"全船共计 {S['meta']['component_count']} 项构件与限值校核，板件、骨材型材及布置构造项目全部满足 CCS 2026 规范要求；不适用的空项在表中以“—”表示。")
+if _G03_EXC:
+    para(doc, f"全船共计 {_N_COMPS} 项构件与限值校核，其中 {_N_FULL} 项全面满足 CCS 2026 规范要求（G03 单舱长度 {dfmt(GEO['hold_len_m'],1)} m≤45 m 满足，货舱总长 {dfmt(GEO['hold_len_m'],1)} m={dfmt(GEO['hold_len_m']/GEO['L'],3)}L<0.65L（{dfmt(0.65*GEO['L'],2)} m）属实船既有总布置约束）；不适用的空项在表中以“—”表示。")
+else:
+    para(doc, f"全船共计 {_N_COMPS} 项构件与限值校核，板件、骨材型材及布置构造项目全部满足 CCS 2026 规范要求；不适用的空项在表中以“—”表示。")
 
 heading(doc, OUTLINE[2]["title"], 2)
 para(doc, f"结构型式：混合骨架式。货舱区双层底（h={dfmt(GEO['h_db_m']*1000,0)} mm，按 §2.6.1.2/§8.4.2.4 人孔约束确定）与内底为纵骨架式："
@@ -348,19 +354,38 @@ gids = [c["id"] for c in S["components"] if c["kind"] == "limit_check" and c["id
 grows = []
 for cid in gids:
     c = CM[cid]
-    mode = "≤" if c.get("mode") == "max" else "≥"
-    grows.append([short_comp_id(c["id"]), c["name"], c["clause"], c.get("formula_text", "—"),
-                  f"{dfmt(c.get('actual'),3)} {unit_fmt(c.get('unit'))}".strip(),
-                  f"{mode} {dfmt(c.get('limit'),2)} {unit_fmt(c.get('unit'))}".strip(), pass_mark(c)])
+    _act = f"{dfmt(c.get('actual'),3)} {unit_fmt(c.get('unit'))}".strip()
+    if cid == "G03_cargo_hold_len":
+        grows.append([short_comp_id(c["id"]), c["name"], c["clause"], c.get("formula_text", "—"), _act,
+                      f"单舱≤45.00 m；总长≥0.65L({dfmt(0.65*GEO['L'],2)} m)",
+                      "单舱满足/总长实船约束" if _G03_EXC else pass_mark(c)])
+    elif cid == "G05_db_height":
+        _hmin = (c.get("inputs") or {}).get("h_min_rule_mm", 700.0)
+        grows.append([short_comp_id(c["id"]), c["name"], c["clause"], c.get("formula_text", "—"), _act,
+                      f"{dfmt(_hmin,0)}~1500 mm（下限控制）", pass_mark(c)])
+    else:
+        mode = "≤" if c.get("mode") == "max" else "≥"
+        grows.append([short_comp_id(c["id"]), c["name"], c["clause"], c.get("formula_text", "—"), _act,
+                      f"{mode} {dfmt(c.get('limit'),2)} {unit_fmt(c.get('unit'))}".strip(), pass_mark(c)])
 add_table(doc, ["编号", "校核项目", "规范条款", "规范公式 / 限值判据", "实际值", "限值", "判定"], grows,
           [1.2, 4.15, 1.9, 4.95, 1.7, 1.65, 1.05], title="表2-1 主尺度比与结构布置限值校核表（G01–G12）",
           font_size=6.6, aligns=["center", "left", "left", "left", "center", "center", "center"], cell_pad=14)
 _sp_g = CM["BH_wt_spacing_check"]["inputs"]
 _sw_g_txt = (f"舷舱横舱壁经 Fr{_SW_FR_TXT} 制荡舱壁分隔后最大间距 {dfmt(_sp_g.get('max_after_m'),1)} m≤{dfmt(_sp_g.get('limit_0_25Lc_m'),1)} m"
              if _SW_FRS else f"舷舱横舱壁最大间距 {dfmt(_sp_g.get('max_after_m'),1)} m≤{dfmt(_sp_g.get('limit_0_25Lc_m'),1)} m")
-para(doc, f"G01–G12 全部满足规范要求：L/D 与 B/D 位于 §2.2.1.1 合理范围；货舱 {dfmt(GEO['hold_len_m'],1)} m≤45 m 且 {dfmt(GEO['hold_len_m']/GEO['L'],3)}L<0.65L（既有实船约束说明）；"
+_g03_par = (f"货舱单舱 {dfmt(GEO['hold_len_m'],1)} m≤45 m 满足要求，总长 {dfmt(GEO['hold_len_m'],1)} m={dfmt(GEO['hold_len_m']/GEO['L'],3)}L<0.65L（{dfmt(0.65*GEO['L'],2)} m）属既有实船总布置约束（如实标注）"
+            if _G03_EXC else
+            f"货舱 {dfmt(GEO['hold_len_m'],1)} m≤45 m 且总长 {dfmt(GEO['hold_len_m'],1)} m≥0.65L（{dfmt(0.65*GEO['L'],2)} m）满足要求")
+_bb_par = GEO['hatch_b_m'] / GEO['B']
+_bt_txt = ""
+if _bb_par >= 0.70 - 1e-9:
+    if float(GEO.get('nu_bulk', 0.65)) <= 0.45 + 1e-9:
+        _bt_txt = f"（注：本船 b/B={dfmt(_bb_par,3)}≥0.70 且为重散货 ν={float(GEO.get('nu_bulk', 0.65)):g}≤0.45，按 CCS 2026 §8.2.3.3 应进行弯扭组合强度校核。）"
+    else:
+        _bt_txt = f"（注：本船 b/B={dfmt(_bb_par,3)}≥0.70，但按 CCS 2026 §8.2.3.3 仅船长≥40 m 且装载集装箱或积载因数 ν≤0.45 m³/t 重散货的大舱口船需校核弯扭组合强度，本船装载一般散货 ν={float(GEO.get('nu_bulk', 0.65)):g}>0.45，不要求弯扭组合强度校核。）"
+para(doc, f"{'G01–G12 核查结论' if _G03_EXC else 'G01–G12 全部满足规范要求'}：L/D 与 B/D 位于 §2.2.1.1 合理范围；{_g03_par}；"
           f"实肋板间距 {dfmt(GEO['s_floor_m'],2)} m、强肋骨间距 {dfmt(GEO['s_strong_m'],2)} m、水密实肋板最大间距 {dfmt(_sp_g.get('max_before_m'),1)} m≤{dfmt(0.3*GEO['L'],1)} m，{_sw_g_txt}；"
-          f"舱口宽深比 b/B={dfmt(GEO['hatch_b_m']/GEO['B'],3)}≤0.8；围板高度 {dfmt(GEO['coaming_height_m'],1)} m 与甲板室强横梁间距均满足要求。",
+          f"舱口宽深比 b/B={dfmt(_bb_par,3)}≤0.8；围板高度 {dfmt(GEO['coaming_height_m'],1)} m 与甲板室强横梁间距均满足要求。{_bt_txt}",
      size=9.3, space_after=1.2, line_spacing=1.12)
 
 heading(doc, OUTLINE[6]["title"], 2)
@@ -546,6 +571,19 @@ para(doc, f"连续舱口纵向围板 P20：厚 {dfmt(p20.get('actual_mm') or p20
           f"垂直桁 {profile_display(p24)} @{dfmt(GEO['s_strong_m']*1000,0)} mm。")
 para(doc, f"舱口端横梁 P25 选用 {profile_display(p25)}（W={dfmt(p25.get('W_actual_cm3'),2)} cm³≥{dfmt(p25.get('required_W_cm3'),2)}，I={dfmt(p25.get('I_actual_cm4'),2)} cm⁴≥{dfmt(p25.get('required_I_cm4'),2)}，u={dfmt(p25.get('utilization'),3)}）；"
           f"开口线外侧甲板强横梁 P26 为 {profile_display(p26)}（与强肋骨共面）；普通甲板横梁 P27 为 {profile_display(CM['P27_deck_beam_outside'])}（与舷侧普通肋骨相同）。")
+_cg = D2.get("coaming_girder_2841")
+_bs12 = D2.get("deck_beam_stiffness_22512")
+if _cg:
+    _fl = GEO.get("coaming_flange_mm", [120.0, 12.0])
+    para(doc, f"按 §8.8.5.3，本船为双舷大舱口船，连续舱口围板布置于内舷板同一平面并由内舷板全长连续支承，且开口线外侧甲板宽 {dfmt(GEO['deck_strip_width_m'],2)} m < 2.0 m（§8.8.3.1 无需另设甲板纵桁）；"
+              f"同时按 §2.8.4.1(1) 偏保守复核舱口边纵桁（含围板），即使完全不计内舷板，仅计 {dfmt(GEO['coaming_height_m']*1000,0)}×{dfmt(GEO['t_coaming_mm'],1)} 围板、顶面板 FB{dfmt(_fl[0],0)}×{dfmt(_fl[1],0)}、水平扶强材 {profile_display(CM['P23_coaming_horiz_stiffener'])} 与 {dfmt(GEO['deck_strip_width_m'],2)} m 甲板条，"
+              f"实有剖面模数 W顶={dfmt(_cg['W_top_cm3'],1)} cm³、惯性矩 I={dfmt(_cg['I_act_cm4'],0)} cm⁴；"
+              f"依图 2.8.4.1（单侧甲板宽 b1=(B1−b)/2={dfmt(_cg['outer']['b1_m'],2)} m、b1/2={dfmt(_cg['outer']['b1_half_m'],2)} m，F1={dfmt(_cg['outer']['F1_m2'],3)} m²、F2={dfmt(_cg['outer']['F2_m2'],3)} m²、F3={dfmt(_cg['outer']['F3_m2'],3)} m²），"
+              f"最保守外舷口径（B1={dfmt(_cg['outer']['B1_m'],2)} m，P={dfmt(_cg['P_outer_t'],3)} t）算得 W需={dfmt(_cg['W_req_outer_cm3'],1)} cm³（按两内舷壁口径 B1={dfmt(_cg['inner']['B1_m'],2)} m，P={dfmt(_cg['inner']['P_t'],3)} t，仅需 {dfmt(_cg['W_req_inner_cm3'],1)} cm³），"
+              f"§2.8.4.2（指向 §2.8.3.3，I≥2.75Wl）要求惯性矩 {dfmt(_cg['I_req_outer_cm4'],0)} cm⁴（内舷壁口径 {dfmt(_cg['I_req_inner_cm4'],0)} cm⁴），双口径均满足要求。")
+if _bs12:
+    para(doc, f"按 §2.2.5.12 校核支撑横骨架式强力甲板板格的普通横梁 P27（{_bs12['profile']}，l={dfmt(_bs12['l_m'],2)} m、s={dfmt(_bs12['s_m'],2)} m、t={dfmt(_bs12['t_mm'],1)} mm、n={_bs12['n']}、χ2={dfmt(_bs12['chi_n'],3)}、φ={dfmt(_bs12['phi'],1)}）："
+              f"要求剖面惯性矩 I≥{dfmt(_bs12['I_req_cm4'],2)} cm⁴，实取带板惯性矩 I={dfmt(_bs12['I_act_cm4'],2)} cm⁴（裕度 {dfmt(_bs12['ratio_act_over_req'],1)} 倍），满足刚度要求。")
 p_ab, p_c = make_midship_detail_figures()
 add_figure(doc, p_ab, "图6-1 节点 Ⅰ～Ⅳ（1:30）梁肘板与舷侧纵桁连接详图", width_cm=13.5, max_height_cm=11.0)
 add_figure(doc, p_c, "图6-2 旁桁材开孔图（1:50）、A-A 剖面（1:20）与 1:3 舷顶列板焊接节点", width_cm=15.8, max_height_cm=10.5)
@@ -643,6 +681,9 @@ para(doc, f"首柱钢管 EN01 为 {profile_display(en01)}（{_en01_lbl} 表 2.13
 para(doc, f"舵托骨材 EN04：舵面积 A={dfmt(_en04_in.get('A_m2',3.5),1)} m²、V={dfmt(_en04_in.get('V_kmh',12),0)} km/h、l={dfmt(_en04_in.get('l_m',2.0),1)} m，选用 {profile_display(en04)}，W={dfmt(en04.get('W_actual_cm3'),2)} cm³≥{dfmt(en04.get('required_W_cm3'),2)}（对水平轴 W≈{dfmt(_en04_ex.get('horizontal_axis_W_approx_cm3',720.0),1)}≥W/3）；"
           f"双桨尾轴局部加强：尾轴出口处船底板 t={dfmt(en05.get('actual_mm'),1)} mm（≥{dfmt(en05.get('required_mm'),1)} mm），尾轴架穿过处外板 t={dfmt(en06.get('actual_mm'),1)} mm（=1.5t舷侧板）。")
 
+para(doc, f"设计范围与构造说明：机舱与首尾计算聚焦主要承力构件（ER01–ER07、EN01–EN06）。按 §2.14.3.6，机舱舷侧采用交替肋骨制并在机舱前后壁间设与强肋骨同尺寸的舷侧纵桁（{profile_display(CM['P42_outer_strong_frame'])}）；"
+          f"按 §2.13.2.1，首尖舱每个肋位（s={dfmt(GEO.get('s_frame_fp_m', 0.5),2)} m）设实肋板（t={dfmt(CM['ER01_bottom_plate'].get('actual_mm', 10),1)} mm），中内龙骨延伸至首柱且高厚同实肋板；首尾甲板骨架按货舱区相应构件等价布置施工。")
+
 heading(doc, OUTLINE[18]["title"], 2)
 dh_ids = [c["id"] for c in S["components"] if c["group"] == "甲板室"]
 dhrows = []
@@ -665,8 +706,9 @@ para(doc, f"二层驾驶室（{dfmt(_d2['len'],2)}×{dfmt(_d2['wid'],2)}×{dfmt(
 heading(doc, OUTLINE[19]["title"], 1)
 _n_prof_all = sum(1 for c in S["components"] if c["kind"] not in ("plate", "plate_check", "limit_check"))
 _n_chk_all = sum(1 for c in S["components"] if c["kind"] in ("plate_check", "limit_check"))
-para(doc, f"本章汇总全船全部 {S['meta']['component_count']} 项构件与布置校核结果（板厚表 {len(plate_all)} 项、骨材/型材表 {_n_prof_all} 项、板格与布置构造校核表 {_n_chk_all} 项），"
-          f"各项均满足规范要求；不适用的空项以“—”表示。")
+para(doc, f"本章汇总全船全部 {_N_COMPS} 项构件与布置校核结果（板厚表 {len(plate_all)} 项、骨材/型材表 {_n_prof_all} 项、板格与布置构造校核表 {_n_chk_all} 项），"
+          + (f"其中 {_N_FULL} 项全面满足规范要求，G03 货舱总长按实船既有布置约束单独说明；不适用的空项以“—”表示。" if _G03_EXC
+             else "各项均满足规范要求；不适用的空项以“—”表示。"))
 
 heading(doc, OUTLINE[20]["title"], 2)
 plate_ids = [c["id"] for c in S["components"] if c["kind"] == "plate"]
@@ -695,7 +737,17 @@ heading(doc, OUTLINE[22]["title"], 2)
 chk_comps = [c for c in S["components"] if c["kind"] in ("plate_check", "limit_check")]
 p9c = []
 for c in chk_comps:
-    if c["kind"] == "limit_check":
+    if c["id"] == "G03_cargo_hold_len":
+        p9c.append([short_comp_id(c["id"]), c["name"], c["group"], c["clause"],
+                    f"{dfmt(c.get('actual'),3)} {unit_fmt(c.get('unit'))}".strip(),
+                    f"单舱≤45.00 m；总长≥0.65L({dfmt(0.65*GEO['L'],2)} m)",
+                    "单舱满足/总长实船约束" if _G03_EXC else pass_mark(c)])
+    elif c["id"] == "G05_db_height":
+        _hmin = (c.get("inputs") or {}).get("h_min_rule_mm", 700.0)
+        p9c.append([short_comp_id(c["id"]), c["name"], c["group"], c["clause"],
+                    f"{dfmt(c.get('actual'),3)} {unit_fmt(c.get('unit'))}".strip(),
+                    f"{dfmt(_hmin,0)}~1500 mm（下限控制）", pass_mark(c)])
+    elif c["kind"] == "limit_check":
         mode = "≤" if c.get("mode") == "max" else "≥"
         p9c.append([short_comp_id(c["id"]), c["name"], c["group"], c["clause"],
                     f"{dfmt(c.get('actual'),3)} {unit_fmt(c.get('unit'))}".strip(),
@@ -720,7 +772,12 @@ for i, c in enumerate(D2["comparison_2009"], 1):
 add_table(doc, ["序号", "对比项目", "2009 旧模板公式与取值", "CCS 2026 规范公式与取值", "差异说明"], cmp_rows,
           [0.8, 2.25, 4.55, 5.85, 3.15], title=f"表A-1 CCS 2026 与 2009 旧模板规范主要差异对照表（{len(cmp_rows)}项）",
           font_size=6.9, aligns=["center", "left", "left", "left", "left"])
-para(doc, f"综上，全船 {_N_COMPS} 项构件/校核全部满足规范要求：船底/内底/舷侧/甲板板厚与骨材剖面的 W、I、腹板面积与 h/t 均满足 CCS 2026 要求；双层底 h={dfmt(GEO['h_db_m']*1000,0)} mm、实肋板人孔满足边距要求"
+if _G03_EXC:
+    _sum_head = (f"综上，全船 {_N_COMPS} 项构件与布置校核中 {_N_FULL} 项全面满足规范要求（G03 单舱满足、货舱总长 "
+                 f"{dfmt(GEO['hold_len_m'],1)} m={dfmt(GEO['hold_len_m']/GEO['L'],3)}L<0.65L 属实船既有布置约束）")
+else:
+    _sum_head = f"综上，全船 {_N_COMPS} 项构件与布置校核全部满足规范要求"
+para(doc, _sum_head + f"：船底/内底/舷侧/甲板板厚与骨材剖面的 W、I、腹板面积与 h/t 均满足 CCS 2026 要求；双层底 h={dfmt(GEO['h_db_m']*1000,0)} mm、实肋板人孔满足边距要求"
           + (f"、Fr{_SW_FR_TXT} 制荡舱壁 t=5 mm/开孔 7.07%" if _SW_FRS else "")
           + " 等构造约束全部闭环。全船结构规范计算结论为通过。")
 

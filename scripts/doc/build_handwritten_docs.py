@@ -258,7 +258,7 @@ def build_hw_design1(D1, D2) -> Path:
               title="表 4  r=1.25 m 中拱/中垂麦卡尔法迭代收敛表",
               font_size=7.4, cell_pad=16, aligns=["center"] * 10)
     mw_ccs = float(D2["parameters"]["Mw_CCS"])
-    _p(doc, f"注：旧指导书波高 r=2.50 m 仅作偏保守参考（中垂总弯矩极值 {_f(STATES['r_2.50_sag']['M_min']['value'],2)} kN·m），正式设计采用 CCS 2026 A 级 r=1.25 m。"
+    _p(doc, f"注：《船舶结构设计1》指导书波高 r=2.50 m 仅作偏保守参考（中垂总弯矩极值 {_f(STATES['r_2.50_sag']['M_min']['value'],2)} kN·m），正式设计采用 CCS 2026 A 级 r=1.25 m。"
             f"麦卡尔波浪附加弯矩幅值（未作史密斯修正）：中拱 {_f(STATES['r_1.25_hog']['Mw_amplitude_kNm'],2)} kN·m（{_f(STATES['r_1.25_hog']['Mw_amplitude_kNm']/mw_ccs,3)}×Mw）、"
             f"中垂 {_f(STATES['r_1.25_sag']['Mw_amplitude_kNm'],2)} kN·m（{_f(STATES['r_1.25_sag']['Mw_amplitude_kNm']/mw_ccs,3)}×Mw）；CCS 2026 §2.2.4.5 基准 Mw={_f(mw_ccs,2)} kN·m。")
 
@@ -345,6 +345,9 @@ def build_hw_structure(S, D2) -> Path:
     GEO = S["design_geometry"]
     PAR = D2["parameters"]
     _n_comps = int(S["meta"]["component_count"])
+    _g03 = next((c for c in S["components"] if c.get("id") == "G03_cargo_hold_len"), {})
+    _g03_exc = bool((_g03.get("inputs") or {}).get("total_below_065L"))
+    _n_full = _n_comps - (1 if _g03_exc else 0)
     _wt_frs = GEO.get("wing_bulk_frames", [26, 38, 54, 66, 78])
     _wt_txt = "Fr" + "/".join(str(x) for x in _wt_frs)
     _sw_fr = GEO.get("swash_frame", 46)
@@ -487,7 +490,35 @@ def build_hw_structure(S, D2) -> Path:
               dh_sum, [2.3, 4.1, 2.6, 4.0, 4.0],
               title="表 8  两层甲板室汇总表（§2.16.1.1，不参与总纵弯曲）",
               font_size=6.9, cell_pad=16, aligns=["center", "center", "center", "center", "center"])
-    _p(doc, f"综合结论：全船 {_n_comps} 项构件与布置限值（含 L/D、B/D、货舱长 {_f(GEO['hold_len_m'],1)} m、舱口宽深比 {_f(GEO['hatch_b_m']/GEO['B'],3)}、人孔边距等）均满足 CCS《钢质内河船舶建造规范》（2026）要求。")
+    _cgm = D2.get("coaming_girder_2841")
+    _bsm = D2.get("deck_beam_stiffness_22512")
+    if _cgm or _bsm:
+        _ex_txt = ""
+        if _cgm:
+            _ex_txt += (f"连续舱口围板按 §8.8.5.3 由内舷板连续支承，且按 §2.8.4.1(1) 偏保守复核（不计内舷板）W顶={_f(_cgm['W_top_cm3'],1)}≥{_f(_cgm['W_req_outer_cm3'],1)} cm³ 亦满足；")
+        if _bsm:
+            _ex_txt += f"P27 横梁按 §2.2.5.12 要求 I≥{_f(_bsm['I_req_cm4'],2)} cm⁴，实取带板 I={_f(_bsm['I_act_cm4'],2)} cm⁴。"
+        _p(doc, "说明：" + _ex_txt)
+    _bb_w = GEO['hatch_b_m'] / GEO['B']
+    _nu_w = float(GEO.get('nu_bulk', 0.65))
+    _bt_w = ""
+    if _bb_w >= 0.70 - 1e-9:
+        if _nu_w <= 0.45 + 1e-9:
+            _bt_w = f"；b/B={_f(_bb_w,3)}≥0.7 且为重散货 ν={_nu_w:g}≤0.45，按 §8.2.3.3 应校核弯扭组合强度"
+        else:
+            _bt_w = f"；b/B={_f(_bb_w,3)} 虽≥0.7，按 §8.2.3.3 因 ν={_nu_w:g}>0.45 豁免弯扭组合校核"
+    _erw = CM.get("ER02_floor", {})
+    _er_txt = ""
+    if _erw.get("required_W_cm3") is not None:
+        _er_txt = f"；机舱实肋板 ER02 已计 §2.14.3.3 的 1.3 倍系数（W≥{_f(_erw.get('required_W_cm3'),2)} cm³）"
+    if _g03_exc:
+        _sum_w = (f"综合结论：全船 {_n_comps} 项构件与布置限值中 {_n_full} 项全面满足 CCS《钢质内河船舶建造规范》（2026）要求"
+                  f"（G03 单舱 {_f(GEO['hold_len_m'],1)} m≤45 m 满足，货舱总长 {_f(GEO['hold_len_m'],1)} m={_f(GEO['hold_len_m']/GEO['L'],3)}L<0.65L 属实船既有总布置约束"
+                  f"{_bt_w}{_er_txt}）。")
+    else:
+        _sum_w = (f"综合结论：全船 {_n_comps} 项构件与布置限值（含 L/D、B/D、货舱长 {_f(GEO['hold_len_m'],1)} m、舱口宽深比 {_f(_bb_w,3)}、人孔边距等）"
+                  f"均满足 CCS《钢质内河船舶建造规范》（2026）要求{_bt_w}{_er_txt}。")
+    _p(doc, _sum_w)
 
     finalize(doc, f"《结构规范计算书》手写精简版 - {_st}", "手写抄写精简版")
     out_docx = HW_DIR / f"《结构规范计算书》手写精简版-{_st}.docx"
@@ -499,7 +530,7 @@ def _SW_PID_CHECK(fr):
     return fr is not None
 
 
-def build_hw_modulus(D1, D2) -> Path:
+def build_hw_modulus(D1, D2, S=None) -> Path:
     _dm = get_doc_meta()
     _sn, _st, _lt = _dm["ship_name"], _dm["ship_tag"], _dm["load_case_tag"]
     GEO = D2["design_geometry"]
@@ -513,7 +544,10 @@ def build_hw_modulus(D1, D2) -> Path:
     vy = STRESS["voyage"]
     sh_s = STRESS["shear_static"]
     sh_v = STRESS["shear_voyage"]
-    _n_comps = int(D2["closure"].get("component_count") or 105)
+    _n_comps = int(S["meta"]["component_count"]) if S else int(D2["closure"].get("component_count") or 105)
+    _g03 = next((c for c in (S or {}).get("components", []) if c.get("id") == "G03_cargo_hold_len"), {})
+    _g03_exc = bool((_g03.get("inputs") or {}).get("total_below_065L"))
+    _n_full = _n_comps - (1 if _g03_exc else 0)
     _ss_lim, _sv_lim = float(st["limit_MPa"]), float(vy["limit_MPa"])
     _ts_lim, _tv_lim = float(sh_s["limit_MPa"]), float(sh_v["limit_MPa"])
 
@@ -624,8 +658,24 @@ def build_hw_modulus(D1, D2) -> Path:
               brows, [1.0, 5.75, 1.5, 1.85, 1.9, 1.9, 1.4, 1.7],
               title="表 3  全船 9 项屈曲校核汇总表（B01 按后屈曲，B08/B09 按剪切屈曲，单位 MPa）",
               font_size=6.9, cell_pad=14, aligns=["center", "left"] + ["center"] * 6)
+    _bb_m = GEO['hatch_b_m'] / GEO['B']
+    _nu_m = float(GEO.get('nu_bulk', 0.65))
+    if _bb_m >= 0.70 - 1e-9:
+        _bt_m = (f"按 §8.2.3.3 本船为重散货 ν={_nu_m:g}≤0.45 应校核弯扭组合强度；" if _nu_m <= 0.45 + 1e-9
+                 else f"按 §8.2.3.3 本船 ν={_nu_m:g}>0.45 豁免弯扭组合校核；")
+    else:
+        _bt_m = f"按 §8.2.3.3 本船 b/B={_f(_bb_m,3)}<0.70 不要求校核弯扭组合强度；"
+    _st_m = ""
+    if D2.get("deck_beam_stiffness_22512"):
+        _bx = D2["deck_beam_stiffness_22512"]
+        _st_m = f"按 §2.2.5.12 甲板横梁 P27 要求 I≥{_f(_bx['I_req_cm4'],2)} cm⁴（实取 {_f(_bx['I_act_cm4'],2)} cm⁴）；"
+    if _g03_exc:
+        _cmp_m = (f"B01–B09 屈曲校核及全船 {_n_full}/{_n_comps} 项构件与布置校核全面满足规范要求（G03 单舱满足、总长 "
+                  f"{_f(GEO['hold_len_m'],1)} m={_f(GEO['hold_len_m']/GEO['L'],3)}L<0.65L 属实船既有约束）")
+    else:
+        _cmp_m = f"B01–B09 屈曲校核及全船 {_n_comps} 项构件计算全部满足规范要求"
     _p(doc, f"综合结论：船底/甲板剖面模数与惯性矩均满足 CCS 2026 §2.2.2 要求；静水/航行正应力与剪应力利用率均 ≤{max(CLOS['margins']['sigma_voyage_util'], CLOS['margins']['tau_voyage_util'], CLOS['margins']['sigma_static_util'], CLOS['margins']['tau_static_util']):.2f}；"
-            f"B01–B09 屈曲校核及全船构件计算全部满足规范要求，{_sn} {_lt}总纵强度合格，结构设计可行。")
+            f"{_bt_m}{_st_m}{_cmp_m}，{_sn} {_lt}总纵强度合格，结构设计可行。")
 
     finalize(doc, f"《总纵强度计算书》手写精简版 - {_st}", "手写抄写精简版")
     out_docx = HW_DIR / f"《总纵强度计算书》手写精简版-{_st}.docx"
@@ -665,7 +715,7 @@ def main():
     paths = [
         build_hw_design1(D1, D2),
         build_hw_structure(S, D2),
-        build_hw_modulus(D1, D2),
+        build_hw_modulus(D1, D2, S),
     ]
     pages_map = {}
     if not _CLI.no_word:
@@ -688,7 +738,7 @@ def main():
         "- 直接打印附后（不必手画/手抄）：\r\n"
         "  * 20 站邦戎曲线图、载荷/剪力/弯矩曲线图（r=1.25 m 主工况）\r\n"
         "  * 中横剖面图（A2 1:60）、基本结构图（A1 1:80）\r\n"
-        "  * 若老师要求完整 20 站数值表、105 项全量附录或 2009 规范对比，直接附对应电子打印版即可。\r\n"
+        f"  * 若老师要求完整 20 站数值表、{len(S['components'])} 项全量附录或 2009 规范对比，直接附对应电子打印版即可。\r\n"
         "\r\n"
         "【提交前补填项】\r\n"
         "- 在每份计算书首页抬头补写本人姓名、学号与日期。\r\n"

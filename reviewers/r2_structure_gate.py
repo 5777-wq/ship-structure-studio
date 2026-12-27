@@ -533,19 +533,19 @@ def main():
         chk("R2.24_deck_beam_factor5_I", "缺陷#3：§2.8.1.1甲板横梁W=5cshl²且§2.8.1.2 I≥3Wl（ER07/DH1/DH2）",
             len(beam_bad) == 0, f"failed={beam_bad}; {beam_vals}", beam_vals)
 
-        # #4a/4b 机舱单底实肋板与支柱（§2.5.2.2 / §2.11.2.1）
+        # #4a/4b 机舱单底实肋板与支柱（§2.14.3.3 + §2.5.2.2 / §2.11.2.1）
         l_er_ind = B
         l1_er_ind = 10.0
         ratio_ind = clamp(l1_er_ind / l_er_ind, 1.1, 1.7)
         K_er_ind = 2.0 * (ratio_ind - 1.1) + 3.5
         f_er_ind = 1.0
-        W_er_ind = K_er_ind * 0.50 * (f_er_ind * d + r) * l_er_ind ** 2
+        W_er_ind = 1.3 * K_er_ind * 0.50 * (f_er_ind * d + r) * l_er_ind ** 2
         cc_er = cmap["ER02_floor"]
         sec_er = ind_section(cc_er["actual"]["profile"], cc_er["plate_width_mm"], cc_er["plate_thick_mm"])
         ok_er = (close(cc_er["required_W_cm3"], W_er_ind, 1e-4)
                  and sec_er["W_min_cm3"] + 1e-6 >= W_er_ind
                  and 100.0 <= cc_er["plate_width_mm"] <= 2000.0)
-        chk("R2.25_engine_floor_rule", "缺陷#4b：§2.5.2.2机舱单底实肋板 W=K s(fd+r)l²，a=2.0,b=3.5,l=B=9.84m",
+        chk("R2.25_engine_floor_rule", "缺陷#4b：§2.14.3.3+§2.5.2.2机舱单底实肋板 W=1.3×K s(fd+r)l²，a=2.0,b=3.5,l=B=9.84m",
             ok_er, f"l={l_er_ind:.2f}, l1/l={l1_er_ind/l_er_ind:.4f}→{ratio_ind:.2f}, K={K_er_ind:.2f}, W_req={W_er_ind:.2f}, W_act={sec_er['W_min_cm3']:.1f}, 带板宽={cc_er['plate_width_mm']}mm",
             {"l_m": l_er_ind, "ratio": ratio_ind, "K": K_er_ind, "W_req": W_er_ind,
              "W_actual": sec_er["W_min_cm3"], "plate_width_mm": cc_er["plate_width_mm"]})
