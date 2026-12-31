@@ -235,7 +235,7 @@ def build_hw_design1(D1, D2) -> Path:
         + m_r("r") + m_r("cos", False) + m_delim(m_frac(m_r("2πx"), m_r("L")))
         + m_r("+") + m_frac(m_r("π") + m_sup(m_r("r"), m_r("2")), m_r("L"))
         + m_delim(m_r("1−cos", False) + m_delim(m_frac(m_r("4πx"), m_r("L"))), beg="[", end="]"),
-        "3")
+        "4")
     _eq(doc,
         m_sub(m_r("S"), m_r("5")) + m_frac(m_sub(m_r("ξ"), m_r("0")), m_r("ε"))
         + m_r("+") + m_sub(m_r("S"), m_r("6")) + m_frac(m_r("b"), m_r("20ε"))
@@ -245,7 +245,8 @@ def build_hw_design1(D1, D2) -> Path:
         + m_r("+") + m_sub(m_r("S"), m_r("7")) + m_frac(m_r("b"), m_r("20ε"))
         + m_r("=") + m_frac(m_r("∇") + m_delim(m_sub(m_r("x"), m_r("g")) + m_r(f"+{half_L:g}")), m_sup(m_delim(m_r("ΔL")), m_r("2")))
         + m_r("−") + m_sub(m_r("S"), m_r("3")),
-        "4")
+        "5")
+    _p(doc, "式中：S₂=∑w·Fₐ、S₃=∑w·i·Fₐ、S₅=∑w·ΔF、S₆=∑w·i·ΔF、S₇=∑w·i²·ΔF（端站 w=0.5，其余 w=1.0；i=0..20），ε 为吃水增量步长（中拱 −0.5 m / 中垂 +0.5 m），∇=Δ/(ρk) 为型排水体积（m³）。", size=7.8, indent=False, space_after=1.0, ls=1.08)
     mc_rows = []
     for key, label in (("hog", "中拱"), ("sag", "中垂")):
         for it in W125[key]["muckle_iterations"]:
@@ -269,7 +270,7 @@ def build_hw_design1(D1, D2) -> Path:
         + m_r("N") + m_delim(m_r("x")) + m_r("=") + m_nary("∫", m_r("q") + m_delim(m_r("x")) + m_r("d", False) + m_r("x"))
         + m_r("，  ", False)
         + m_r("M") + m_delim(m_r("x")) + m_r("=") + m_nary("∫", m_r("N") + m_delim(m_r("x")) + m_r("d", False) + m_r("x")),
-        "5")
+        "6")
     dmap = {
         "static": (eq_s["Tf_m"], eq_s["Ta_m"]),
         "r_1.25_hog": (W125["hog"]["equilibrium"]["Tf_axis_m"], W125["hog"]["equilibrium"]["Ta_axis_m"]),
@@ -322,8 +323,10 @@ def _hw_comp_rows(CM, ids):
             req = f"≥{_f(c.get('required'),2)} {u}"
             act = f"{_f(c.get('actual'),2)} {u}"
         elif k == "plate_check":
-            req = f"≥{_f(c.get('required'),2)}"
-            act = f"{_f(c.get('actual'),1)}"
+            _u_pc = str(c.get("unit", "")).replace("cm2", "cm²").replace("cm3", "cm³").replace("cm4", "cm⁴")
+            _u_pc = "" if _u_pc in ("", "-", "—") else f" {_u_pc}"
+            req = f"≥{_f(c.get('required'),2)}{_u_pc}"
+            act = f"{_f(c.get('actual'),1)}{_u_pc}"
             if cid == "P30_solid_floor":
                 mh = (c.get("extra") or {}).get("manhole") or {}
                 t_fl = (c.get("extra") or {}).get("t_actual_mm", 10)
@@ -516,7 +519,7 @@ def build_hw_structure(S, D2) -> Path:
                   f"（G03 单舱 {_f(GEO['hold_len_m'],1)} m≤45 m 满足，货舱总长 {_f(GEO['hold_len_m'],1)} m={_f(GEO['hold_len_m']/GEO['L'],3)}L<0.65L 属实船既有总布置约束"
                   f"{_bt_w}{_er_txt}）。")
     else:
-        _sum_w = (f"综合结论：全船 {_n_comps} 项构件与布置限值（含 L/D、B/D、货舱长 {_f(GEO['hold_len_m'],1)} m、舱口宽深比 {_f(_bb_w,3)}、人孔边距等）"
+        _sum_w = (f"综合结论：全船 {_n_comps} 项构件与布置限值（含 L/D、B/D、货舱长 {_f(GEO['hold_len_m'],1)} m、舱口宽度与船宽比 {_f(_bb_w,3)}、人孔边距等）"
                   f"均满足 CCS《钢质内河船舶建造规范》（2026）要求{_bt_w}{_er_txt}。")
     _p(doc, _sum_w)
 
@@ -570,7 +573,7 @@ def build_hw_modulus(D1, D2, S=None) -> Path:
     _sec_h(doc, "二、全船中横剖面 19 项纵向连续构件要素与模数计算")
     irows = []
     for idx, it in enumerate(SEC["items"], 1):
-        irows.append([str(idx), it["name"], str(it.get("qty_full_ship", "—")), _f(it.get("A_total_cm2"), 2),
+        irows.append([str(idx), fx(it["name"]), str(it.get("qty_full_ship", "—")), _f(it.get("A_total_cm2"), 2),
                       _f(it.get("z_m"), 4), _f(it.get("A_times_z_cm2m"), 2),
                       _f(it.get("i_local_total_cm2m2"), 2), _f(it.get("I_parallel_cm2m2"), 2),
                       _f(it.get("I_contrib_cm2m2"), 2)])
@@ -640,11 +643,15 @@ def build_hw_modulus(D1, D2, S=None) -> Path:
     b01 = BUCK[0]
     bi = b01["inputs"]
     _eq(doc,
+        m_sub(m_r("σ"), m_r("cr", False)) + m_r("=") + m_sub(m_r("σ"), m_r("E")) + m_r(" (σE≤0.5ReH)；  ", False)
+        + m_sub(m_r("σ"), m_r("cr", False)) + m_r("=ReH", False) + m_delim(m_r("1−") + m_frac(m_r("ReH", False), m_r("4") + m_sub(m_r("σ"), m_r("E")))) + m_r(" (σE>0.5ReH)", False),
+        "6a")
+    _eq(doc,
         m_sub(m_r("σ"), m_r("u")) + m_r("=") + m_delim(m_r("1−2") + m_sub(m_r("C"), m_r("y"))) + m_sub(m_r("σ"), m_r("E"))
         + m_r("+") + m_sub(m_r("C"), m_r("y")) + m_r("ReH=", False)
         + m_r(f"{_f(b01['sigma_u_MPa'],2)} MPa", False)
         + m_r("，  ", False)
-        + m_r(f"0.8σᵤ={_f(b01['governing_allow_MPa'],2)} ≥ {_f(b01['sigma_comp_MPa'],2)} MPa", False), "6")
+        + m_r(f"0.8σᵤ={_f(b01['governing_allow_MPa'],2)} ≥ {_f(b01['sigma_comp_MPa'],2)} MPa", False), "6b")
     brows = []
     for b in BUCK:
         inp = b.get("inputs", {})
@@ -652,7 +659,7 @@ def build_hw_modulus(D1, D2, S=None) -> Path:
         gov = b.get("tau_cr_MPa") if is_sh else (b.get("governing_allow_MPa") or b.get("sigma_cr_MPa"))
         work = b.get("tau_actual_max_MPa") if is_sh else b.get("sigma_comp_MPa")
         e_val = b.get("tau_E_MPa") if is_sh else b.get("sigma_E_MPa")
-        brows.append([short_comp_id(b["id"]), b["name"], _f(inp.get("t_b_mm"), 1),
+        brows.append([short_comp_id(b["id"]), fx(b["name"]), _f(inp.get("t_b_mm"), 1),
                       _f(e_val, 2), _f(gov, 2), _f(work, 2), _f(b.get("ratio"), 3), "满足"])
     add_table(doc, ["编号", "板格 / 骨材", "t_b (mm)", "σE/τE", "σcr/允许", "工作应力", "比值", "判定"],
               brows, [1.0, 5.75, 1.5, 1.85, 1.9, 1.9, 1.4, 1.7],
@@ -735,7 +742,7 @@ def main():
         "\r\n"
         "【抄写建议（什么手写 / 什么打印附后）】\r\n"
         "- 需要手写：以上 3 份精简版中的核心公式代入、结果表格、极值位置与综合结论（全部数字与正式电子版严格一致）。\r\n"
-        "- 直接打印附后（不必手画/手抄）：\r\n"
+        "- 建议打印附后（注：以打印替代指导书要求的手绘 20 站邦戎曲线与载荷/剪力/弯矩曲线须先经任课教师同意；如需 1 号坐标纸手绘原件，可按随附 A1/A3 PDF 底图描绘）：\r\n"
         "  * 20 站邦戎曲线图、载荷/剪力/弯矩曲线图（r=1.25 m 主工况）\r\n"
         "  * 中横剖面图（A2 1:60）、基本结构图（A1 1:80）\r\n"
         f"  * 若老师要求完整 20 站数值表、{len(S['components'])} 项全量附录或 2009 规范对比，直接附对应电子打印版即可。\r\n"

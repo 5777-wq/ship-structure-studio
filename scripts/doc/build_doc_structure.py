@@ -382,10 +382,10 @@ if _bb_par >= 0.70 - 1e-9:
     if float(GEO.get('nu_bulk', 0.65)) <= 0.45 + 1e-9:
         _bt_txt = f"（注：本船 b/B={dfmt(_bb_par,3)}≥0.70 且为重散货 ν={float(GEO.get('nu_bulk', 0.65)):g}≤0.45，按 CCS 2026 §8.2.3.3 应进行弯扭组合强度校核。）"
     else:
-        _bt_txt = f"（注：本船 b/B={dfmt(_bb_par,3)}≥0.70，但按 CCS 2026 §8.2.3.3 仅船长≥40 m 且装载集装箱或积载因数 ν≤0.45 m³/t 重散货的大舱口船需校核弯扭组合强度，本船装载一般散货 ν={float(GEO.get('nu_bulk', 0.65)):g}>0.45，不要求弯扭组合强度校核。）"
+        _bt_txt = f"（注：本船 b/B={dfmt(_bb_par,3)}≥0.70，按第 2 章一般条款 §2.2.1.3(1)「除另有明确规定外」触发检查条件；但第 8 章大舱口船专门条款 §8.2.3.3 明确限定仅装载集装箱或积载因数 ν≤0.45 m³/t 重散货的大舱口船需校核弯扭组合强度，本船装载一般散货 ν={float(GEO.get('nu_bulk', 0.65)):g}>0.45，按专门条款优先原则无需按 §8.2.4 校核弯扭组合强度。）"
 para(doc, f"{'G01–G12 核查结论' if _G03_EXC else 'G01–G12 全部满足规范要求'}：L/D 与 B/D 位于 §2.2.1.1 合理范围；{_g03_par}；"
           f"实肋板间距 {dfmt(GEO['s_floor_m'],2)} m、强肋骨间距 {dfmt(GEO['s_strong_m'],2)} m、水密实肋板最大间距 {dfmt(_sp_g.get('max_before_m'),1)} m≤{dfmt(0.3*GEO['L'],1)} m，{_sw_g_txt}；"
-          f"舱口宽深比 b/B={dfmt(_bb_par,3)}≤0.8；围板高度 {dfmt(GEO['coaming_height_m'],1)} m 与甲板室强横梁间距均满足要求。{_bt_txt}",
+          f"舱口宽度与船宽比 b/B={dfmt(_bb_par,3)}≤0.8；围板高度 {dfmt(GEO['coaming_height_m'],1)} m 与甲板室强横梁间距均满足要求。{_bt_txt}",
      size=9.3, space_after=1.2, line_spacing=1.12)
 
 heading(doc, OUTLINE[6]["title"], 2)
@@ -488,7 +488,8 @@ para(doc, f"（2）舷顶列板 P05：{'兼作护舷材（触发 §2.3.5.3 增�
           f"厚≥{dfmt(p05.get('required_raw_mm'),2)} mm→圆整 {dfmt(p05.get('required_rule_rounded_mm'),1)} mm、实取 {dfmt(p05.get('actual_mm'),1)} mm。")
 para(doc, f"（3）内舷板三列板：顶列板 P07 高 {dfmt(p07.get('strake_height_m'),3)} m≥0.15D、厚 {dfmt(p07.get('actual_mm'),1)} mm；底列板 P08 高 {dfmt(p08.get('strake_height_m'),3)} m≥0.2D、厚 {dfmt(p08.get('actual_mm'),1)} mm；中间列板 P06 厚 {dfmt(CM['P06_inner_hull_mid'].get('actual_mm'),1)} mm。")
 para(doc, f"（4）强力甲板 P10：规范计算 {dfmt(p10.get('required_raw_mm'),2)} mm→圆整 {dfmt(p10.get('required_rule_rounded_mm'),1)} mm，考虑 §2.2.5.9+§2.2.5.11 板格屈曲闭环后实取 {dfmt(p10.get('actual_mm'),1)} mm；"
-          f"甲板边板 P11 实取 {dfmt(GEO.get('deck_edge_width_m',1.0)*1000,0)}×{dfmt(p11.get('actual_mm'),1)}（计算 {dfmt(p11.get('required_raw_mm'),2)} mm）；舱口角隅加厚板 P12 按 1.5t 甲板取 {dfmt(p12.get('actual_mm'),1)} mm（R{dfmt(GEO['hatch_corner_r_m'],2)} m≥b/20={dfmt(GEO['hatch_b_m']/20.0,2)} m）。")
+          f"甲板边板 P11 实取 {dfmt(GEO.get('deck_edge_width_m',1.0)*1000,0)}×{dfmt(p11.get('actual_mm'),1)}（计算 {dfmt(p11.get('required_raw_mm'),2)} mm）；舱口角隅加厚板 P12 按 1.5t 甲板取 {dfmt(p12.get('actual_mm'),1)} mm（R{dfmt(GEO['hatch_corner_r_m'],2)} m≥b/20={dfmt(GEO['hatch_b_m']/20.0,2)} m）。"
+          f"（另：二层及以下内围壁与端壁按 §2.16.2.6/§2.16.2.8 构造成本统一与外围壁同型同距布置；尾封板 §2.13.6、舷墙栏杆 §2.17.2、护舷材 §2.17.4、尾柱/尾轴架支臂 §2.13.3/§2.13.4 等非主纵强构件按 CCS 2026 对应构造条款施工。）")
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[11]["title"], 1)
@@ -715,9 +716,10 @@ plate_ids = [c["id"] for c in S["components"] if c["kind"] == "plate"]
 p9rows = []
 for cid in plate_ids:
     c = CM[cid]
+    _st_disp = (GEO["s_frame_m"] * 1000.0 / float(c.get("actual_mm"))) if (cid == "P11_deck_edge_plate" and c.get("actual_mm")) else c.get("s_over_t")
     p9rows.append([short_comp_id(c["id"]), c["name"], c["group"], c["clause"], f"{dfmt(c.get('required_raw_mm'),2)}→{dfmt(c.get('required_rule_rounded_mm'),1)}",
                    dfmt(c.get("actual_mm"), 1), dfmt(c.get("margin_mm"), 1),
-                   f"{dfmt(c.get('s_over_t'),1)}≤{dfmt(c.get('s_over_t_limit'),0)}" if c.get("s_over_t") is not None else "—", pass_mark(c)])
+                   f"{dfmt(_st_disp,1)}≤{dfmt(c.get('s_over_t_limit'),0)}" if c.get("s_over_t") is not None else "—", pass_mark(c)])
 add_table(doc, ["编号", "构件名称", "分组", "规范条款", "计算→圆整 mm", "实取 mm", "余量 mm", "s/t≤限值", "判定"], p9rows,
           [1.25, 4.75, 1.85, 2.1, 1.55, 1.0, 0.9, 1.5, 1.05], title=f"表9-1 全船板厚计算与实取汇总表（{len(plate_ids)}项）",
           font_size=6.5, aligns=["center", "left", "left", "left", "center", "center", "center", "center", "center"])

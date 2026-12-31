@@ -3,7 +3,7 @@ name: ship-structure-studio
 description: 内河钢质船舶结构设计与合规制图五阶段可复用工程技能——读取主尺度、型值与规范契约，完成《船舶结构设计1》静水力与总纵外力（邦戎曲线/麦卡尔法）、CCS 2026 结构构件与中横剖面模数/应力/屈曲闭环（含 Excel COM 公式缓存持久化）、四模式 CAD 成图（推荐有原院母图时用 v6 `template_surgical` 基于 v4 原地精修引擎，另有 v5-R2 `template_topology_fixed`、v4 `template_in_place` 与默认 V3 纯代码 Shapely 兜底）、参数化 M4 嵌图裁剪、三份 DOCX/PDF 正式计算书与目录真实页码回写及手写精简版，并内置 R1–R4 + R3V6/R3V5 门禁及多版本控制器。
 ---
 
-# ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill（v1.4.1）
+# ship-structure-studio — 内河钢质船舶结构设计五阶段 Skill（v1.5.0）
 
 ## 1. 适用范围与设计目标
 
@@ -11,6 +11,11 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
 
 - **输入**：一份主尺度/载荷/结构开关契约 JSON（见 `schemas/ship_structure_spec.schema.json`）、一份型值与邦戎真源 JSON；可选原院轮廓图框提取 JSON 与精确节点详图 JSON。
 - **输出**：M1 设计 1 结果与 3 张工程图、M2 CCS 2026 规范构件计算（A组 105 项、B组差异化 103 项、宁高翔 16 109 项）+ 中横剖面模数/应力/屈曲闭环 + Excel、M3 A2 中横剖面图与 A1 基本结构图（DXF/DWG/矢量 PDF）+ 14 张高清切片、M4 三份 DOCX/PDF 正式计算书（目录页码两遍回写）+ 3 份手写精简版、R1–R4 / R3V6 门禁报告。
+- **v1.5.0 更新（2026-12-31 V12.1 终审经验全量回灌）**：
+  - **计算书排版与口径收口**：`doc_common.py` 新增 `add_landscape_figure_page(...)`、`w:doNotCompressPictures` 及全节页眉页脚（`is_linked_to_previous=False`）；《设计1》3 张大图改为横放 A4 插页，补充 `∇=Δ/(ρk)` 定义、`q_max/q_min` 位置与附录 A `表A-2`/`表A-3`（动态读取 `r=2.50 m` 迭代与 20 站结果）；《结构规范》与《总纵强度》修正 `舱口宽度与船宽比 b/B`、§2.2.4.11/12 剪切条款、§2.2.5.11（`0.8σu`）vs 静置波参考值严格表述、§2.2.1.3(1)/§8.2.3.3 专门条款优先说明、实算范围限定、`P11` `s/t` 实时核算、`fx()` 统一全角 `×`；手写精简版公式顺序化（`1–6`、`6a/6b` 防右裁切）、`cm²/cm³/cm⁴` 上标归一及打印须经教师同意提示。
+  - **Excel 可读性增强**：`calc_midship_modulus.py` 补充 6 项 `_PARAM_LABELS` 中文标签、Sheet3 主控判定与 Sheet4 屈曲基准快照说明（“重新复算更新”），并更新 `bending_sign` 动态说明。
+  - **通用 A1 1 号坐标纸邦戎曲线生成器**：新增 `scripts/calc/build_bonjean_scheme_b.py`（全 CLI 参数化，同步输出 `841×594 mm` PNG/PDF 与 1:1 `Layout1` 视口 DXF，自动适配船长/吃水/面积比例尺并显式区分 `d_B_ref` 型值线与静水 `Ta/Tf`）。
+  - **终审排雷手册**：新增 `references/v12_1_cad_and_doc_audit_playbook.md`，沉淀 `$LTSCALE=比例`、`e.set_bg_color("canvas", scale=1.15)` 防 AutoCAD 2026 `ErrorStatus=53`、遮罩尾绘制顺序、`dimdsep=46`、`set_location(..., leader=False)`、真梁拱弧 `R=(B/2)²/(2f)+f/2` 与打包 SHA-256 闭环规范（不含任何 `.dxf`/`.dwg` 或个人/本机路径）。
 - **v1.4.1 规则同步（2026-12-27 审定回灌）**：ER02/ER04 按 §2.14.3.3 取 1.3×；新增 §2.2.5.12 横骨架普通甲板横梁刚度复核（P27）与 §2.8.4.1(1)/§2.8.4.2 舱口边甲板纵桁（含围板）定量复核（按图 2.8.4.1：b1=(B1−b)/2、b1/2=(B1−b)/4，I≥2.75Wl）；G03 在 Excel/正式书/手写版统一按“单舱满足(总长实船约束)”的 104/105 口径（calculator 的 pass_count 仍保持 105 以兼容原 CI，文档层计算 _N_FULL）；补齐 §8.2.3.3 弯扭组合豁免说明、§2.14.3.6/§2.13.2.1 构造说明；Excel 屈曲表改为真实公式（工作应力/允许应力/利用率/判定，B01 取 0.8σu），Sheet2/3 参数摘要改为 `k=v；…` 可读文本；D1/结构/总纵文档措辞同步（旧指导书→《船舶结构设计1》指导书口径、§8.2.3.2 引用、迭代/排水量误差表述、G05 显示 700~1500 mm 下限控制等）。
 - **v1.4.0 新增**：6 类同班多组防撞车差异化开关（`weight_dist_mode`、`strong_frame_step_frames`、`profile_preference` 含折边板型材库、`sheerstrake_acts_as_fender` §2.3.5.3 真增厚、`bulk_stowage_factor_v_m3_t <= 0.45` 重散货真分支、`K_factor` 高强钢全链路缩放）、`--load-case` 全局工况联动（`满载出港/满载到港/空载到港` 零串词）、修复 `wing_tank_bays_fr` 4 等分免设制荡舱壁与 `P36` 面板宽回归、以及 `scripts/cad_v6/` **动态 JSON 数据绑定**、`examples/ndh282_variant_spec.json` 第三示例与三案例 CI。
 - **v1.3.0 历史**：全链路多船参数化、`structural_geometry.t_deck_design_mm`、封面/船名 CLI 覆盖参数、`examples/ngx16_*.json` 第二实船示例、双船离线 CI（`v1.2.1` 已同步 V7 精修：`29500×7400` 货舱口、`4×R900/R1350`、单条对角线、`$INSUNITS=4`、零上标 `²`、`§2.2.1.1` 与主机基座 `8.5 mm` 口径）。
@@ -36,13 +41,13 @@ description: 内河钢质船舶结构设计与合规制图五阶段可复用工�
     ├── .github/workflows/ci.yml  双船离线回归 + 零跨船泄露 + 洁净度 CI（ubuntu-latest, Python 3.11/3.13）
     ├── schemas/ship_structure_spec.schema.json
     ├── examples/  （NDH282 + NGX16 双船真源 + CAD 提取 JSON + plan1_ndh282_config.json + m4_crop_layout.json）
-    ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册、全 6 模板 34 零件量化规范、
+    ├── references/（CCS 2026 vs 2009 差异、CAD/文档排雷手册、V12.1 终审排雷手册、全 6 模板 34 零件量化规范、
     │               plan1_template_in_place_playbook.md、autocad2026_headless_playbook.md）
     ├── docs/demo/ （V3 纯代码原型图 + Plan 1 v4 成品/对比 + v5-R2 拓扑重修 + v6 原地精修成品与特写 + PLAN1_DEMO_NOTES.md）
     ├── scripts/
     │   ├── run_pipeline.py       统一 CLI 总控（--cad-mode code|template_in_place|template_topology_fixed|template_surgical）
     │   ├── version_ctl.py        通用多版本控制器（snapshot/verify/status/switch）
-    │   ├── calc/                 calc_design1.py / plot_design1.py / profiles_db.py / calc_structure_2026.py / calc_midship_modulus.py（含 Excel COM 公式缓存回写）
+    │   ├── calc/                 calc_design1.py / plot_design1.py / build_bonjean_scheme_b.py（A1 1号坐标纸）/ profiles_db.py / calc_structure_2026.py / calc_midship_modulus.py（含 Excel COM 公式缓存回写）
     │   ├── cad/                  V3 纯代码兜底：cad_kernel.py（Shapely 内核与 0.05 mm 拓扑门禁）/ template_blocks.py / cad_components.py / archetypes/ / cad_midship_struct.py / cad_basic_struct.py
     │   ├── cad_plan1/            Plan 1 v4 模板原地无损精改引擎：plan1_common.py / plan1_audit.py / run_plan1.py
     │   ├── cad_v5/               v5-R2 真实拓扑重修引擎：v5_common.py / v5_targets.py / v5_midship.py / v5_basic.py / v5_plates.py / run_v5.py

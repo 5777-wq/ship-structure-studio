@@ -412,30 +412,70 @@ def setup_document(top_cm: float = 2.05, bottom_cm: float = 2.05,
     uf = OxmlElement("w:updateFields")
     uf.set(qn("w:val"), "true")
     settings.append(uf)
+    if settings.find(qn("w:doNotCompressPictures")) is None:
+        settings.append(OxmlElement("w:doNotCompressPictures"))
     return doc
 
 
+def add_landscape_figure_page(doc: Document, image_path: Path, fig_caption: str,
+                              width_cm: float = 25.6, max_height_cm: float = 16.8,
+                              restore_portrait: bool = True):
+    """Insert a dedicated landscape A4 page for wide engineering figures."""
+    from docx.enum.section import WD_ORIENT, WD_SECTION
+    lsec = doc.add_section(WD_SECTION.NEW_PAGE)
+    lsec.orientation = WD_ORIENT.LANDSCAPE
+    lsec.page_width = Cm(29.7)
+    lsec.page_height = Cm(21.0)
+    lsec.top_margin = Cm(1.3)
+    lsec.bottom_margin = Cm(1.2)
+    lsec.left_margin = Cm(1.2)
+    lsec.right_margin = Cm(1.2)
+    lsec.header_distance = Cm(0.6)
+    lsec.footer_distance = Cm(0.6)
+    lsec.different_first_page_header_footer = False
+    cp = add_figure(doc, image_path, fig_caption, width_cm=width_cm, max_height_cm=max_height_cm)
+    if restore_portrait:
+        psec = doc.add_section(WD_SECTION.NEW_PAGE)
+        psec.orientation = WD_ORIENT.PORTRAIT
+        psec.page_width = Cm(21.0)
+        psec.page_height = Cm(29.7)
+        psec.top_margin = Cm(2.05)
+        psec.bottom_margin = Cm(2.05)
+        psec.left_margin = Cm(2.2)
+        psec.right_margin = Cm(2.2)
+        psec.header_distance = Cm(1.1)
+        psec.footer_distance = Cm(1.1)
+        psec.different_first_page_header_footer = False
+    return cp
+
+
 def setup_header_footer(doc: Document, header_text: str):
-    sec = doc.sections[0]
-    hp = sec.header.paragraphs[0]
-    hp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    hp.paragraph_format.space_after = Pt(0)
-    for r in list(hp.runs):
-        r._r.getparent().remove(r._r)
-    run = hp.add_run(header_text)
-    set_run_font(run, size=9.0, color="404040")
-    _para_bottom_border(hp, color="808080", sz=6)
-    fp = sec.footer.paragraphs[0]
-    fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    fp.paragraph_format.space_before = Pt(0)
-    r = fp.add_run("- 第 ")
-    set_run_font(r, size=9.0, color="404040")
-    _add_page_field(fp, placeholder="1", size=9.0)
-    r = fp.add_run(" 页 -")
-    set_run_font(r, size=9.0, color="404040")
-    if sec.different_first_page_header_footer:
-        sec.first_page_header.paragraphs[0].text = ""
-        sec.first_page_footer.paragraphs[0].text = ""
+    for idx, sec in enumerate(doc.sections):
+        sec.header.is_linked_to_previous = False
+        sec.footer.is_linked_to_previous = False
+        hp = sec.header.paragraphs[0]
+        hp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        hp.paragraph_format.space_after = Pt(0)
+        for r in list(hp.runs):
+            r._r.getparent().remove(r._r)
+        run = hp.add_run(header_text)
+        set_run_font(run, size=9.0, color="404040")
+        _para_bottom_border(hp, color="808080", sz=6)
+        fp = sec.footer.paragraphs[0]
+        fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        fp.paragraph_format.space_before = Pt(0)
+        for r in list(fp.runs):
+            r._r.getparent().remove(r._r)
+        r = fp.add_run("- 第 ")
+        set_run_font(r, size=9.0, color="404040")
+        _add_page_field(fp, placeholder="1", size=9.0)
+        r = fp.add_run(" 页 -")
+        set_run_font(r, size=9.0, color="404040")
+        if idx == 0 and sec.different_first_page_header_footer:
+            sec.first_page_header.paragraphs[0].text = ""
+            sec.first_page_footer.paragraphs[0].text = ""
+        else:
+            sec.different_first_page_header_footer = False
 
 
 def get_doc_meta(spec: Optional[Dict] = None) -> Dict[str, str]:

@@ -455,6 +455,13 @@ def build_comparison(params, geo, section):
     ]
     return rows
 
+_PARAM_LABELS = {
+    "height_mm": "高度(mm)", "W_strong_required_cm3": "强肋骨需W(cm³)",
+    "required_h_mm": "要求高(mm)", "W_side_req_cm3": "舷侧需W(cm³)",
+    "W_2_5_2_2_cm3": "2.5.2.2基准W(cm³)", "a_m": "梁距a(m)",
+}
+
+
 def _fmt_inputs_readable(c: Dict) -> str:
     inp = c.get("inputs") or {}
     if not isinstance(inp, dict) or not inp:
@@ -469,7 +476,7 @@ def _fmt_inputs_readable(c: Dict) -> str:
             sv = "[" + ",".join(f"{x:.2f}".rstrip("0").rstrip(".") if isinstance(x, float) else str(x) for x in v) + "]"
         else:
             sv = str(v)
-        parts.append(f"{k}={sv}")
+        parts.append(f"{_PARAM_LABELS.get(k, k)}={sv}")
     return "；".join(parts) if parts else "—"
 
 
@@ -537,6 +544,7 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional
 
     # ---------------- Sheet 3 ----------------
     ws3["A1"] = "骨架、型材、舱壁、机舱、首尾与甲板室构件计算表（CCS 2026）"; ws3["A1"].font = title_font
+    ws3["A2"] = "注：判定列公式主控剖面模数W或限值；兼有惯性矩I要求的构件，其I实≥I需已在正式计算书中闭环满足（参数摘要同步列示）。"
     headers3 = ["ID", "构件名称", "分组", "条款", "规范计算值", "实取型材/截面", "W实取(cm³)",
                 "利用率", "a_web实/需(cm²)", "h/t", "实取mm/截面参数", "判定", "备注"]
     rows3 = []
@@ -684,7 +692,7 @@ def write_excel(out: Dict, struct: Dict, params: Dict, geo: Dict, spec: Optional
         ws4.cell(row=rr, column=7, value="§2.2.4.11/12 K0=0.84,K1=1.2,β=1.0")
         rr += 1
     r_b = rr + 1
-    ws4.cell(row=r_b, column=1, value="三、屈曲强度校核（§2.2.5）").font = bold
+    ws4.cell(row=r_b, column=1, value="三、屈曲强度校核（§2.2.5；注：σE/σcr/工作应力与B01几何系数为基准校核快照，修改板厚或间距请重新复算更新）").font = bold
     headers_b = ["ID", "校核项", "条款", "σE或τE(MPa)", "σcr或τcr(MPa)", "工作应力(MPa)",
                  "允许应力(MPa)", "利用率", "判定", "说明"]
     rows_b = []
@@ -1104,7 +1112,7 @@ def main():
     assumptions += [
         {"key": "midship_section_scope", "text": f"全船中横剖面计入全部纵向连续构件（左右对称件qty=2，中桁材qty=1）：外板、舭列板、舷顶列板、内底、内舷三列板、甲板边板/外板条、连续舱口围板+顶缘面板+水平扶强材、中/旁桁材、船底/内底纵骨各{geo.get('n_bottom_long_total', 8)}根、内外舷侧纵桁/水平桁；甲板室不参与总纵；强肋骨/实肋板/横梁等横向构件不计入I。"},
         {"key": "VD_rule", "text": f"按§8.2.2.2连续舱口围板计入I，并按§2.2.3.6取VD=max((zT−zn)(0.9+0.2yT/B), zD−zn)，zT={zT:.4f}m,yT={yT:.2f}m,zD={D:.2f}m；围板底z={geo['coaming_base_z_m']:.4f}m；未沿用旧模板I/(D−zn)。"},
-        {"key": "bending_sign", "text": f"M1静水极值{-Ms:.2f} kN·m为中垂；航行控制组合|M_s|+Mw={M_voy:.2f} kN·m。屈曲压应力按该包络弯矩绝对值作用于距中和轴|z−zn|处偏保守计算，覆盖受压缘/受拉缘两种符号可能。"},
+        {"key": "bending_sign", "text": f"静水极值{-Ms:.2f} kN·m（按绝对值包络取 |M_s|={Ms:.2f} kN·m）；航行控制组合 |M_s|+Mw={M_voy:.2f} kN·m（CCS 2026 §2.2.4.5 法定 Mw 口径）。屈曲压应力按该包络弯矩绝对值作用于距中和轴 |z−zn| 处偏保守计算；强力甲板板格 B01 按 §2.2.5.11 后屈曲允许应力 0.8σu 判别，若直接套用未计史密斯折减的麦卡尔静置波总弯矩参考值且超过 0.8σu，应显式说明其仅作非折减参考、法定校核仍采用 §2.2.4.5 Mw 口径。"},
         {"key": "wave_and_shear", "text": f"Mw按§2.2.4.5取{Mw:.2f} kN·m（KM=1.0）；Fw按§2.2.4.6取中段KF=0.7={Fw_mid:.2f} kN与包络KF=1.0={Fw_env:.2f} kN双列，剪应力校核采用包络值；表2.2.4.11取第3行双舷大舱口K0=0.84/K1=1.2、β0=β1=1.0。"},
         {"key": "shear_S", "text": f"中和轴以上静矩S由全船剖面逐项对zn解析积分（含跨中和轴的舷侧/内舷板条的二次矩），Σt取中和轴处左右外舷板+左右内舷板厚度之和{sum_t_nA:g}mm（2×{geo['t_side_mm']:g}+2×{geo['t_inner_mid_mm']:g}）。"},
         {"key": "buckling_envelope", "text": "屈曲按表2.2.5.2折减板厚：强力甲板/围板Δt=clamp(0.10t,0.7,2.0)，船底/内底/舷侧Δt=clamp(0.15t,0.7,2.25)，内舷板(一面干舱一面液舱)Δt=clamp(0.08t,0.6,1.5)；板格/纵骨临界应力按§2.2.5.5/5.6/5.7/5.8/5.9/5.10，横骨架式强力甲板板格按§2.2.5.11 σu=(1−2Cy)σE+CyReH且允许压应力≤0.8σu；全部项要求通过。"},

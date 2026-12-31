@@ -18,7 +18,7 @@ if _CLI.out_dir:
     _os.environ["SHIP_STUDIO_OUT"] = str(Path(_CLI.out_dir).resolve())
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from doc_common import (OUT, ROOT, add_cover, add_equation, add_figure, add_table, add_toc, bullet, caption,
+from doc_common import (OUT, ROOT, add_cover, add_equation, add_figure, add_landscape_figure_page, add_table, add_toc, bullet, caption,
                         cell_text, finalize, formula, get_doc_meta, heading, m_delim, m_frac, m_nary, m_r, m_rad, m_sub,
                         m_sup, num, para, save_with_toc_sidecar, setup_document)
 
@@ -197,7 +197,7 @@ add_table(doc, ["站号", "x_AP (m)", "最低 z (m)", "甲板边 z (m)", "含拱
           brows, [1.1, 1.9, 1.9, 2.1, 2.2, 3.7, 3.9], title="表2-2 加密 20 站邦戎曲线数据汇总表",
           font_size=8.2, aligns=["center"] * 7)
 para(doc, f"20 站按 ΔL={DL:.2f} m 等距布置（距舯坐标 {-HALF_L:g}～{HALF_L:g} m），水线层 z=0～{float(PD['D_m']):.2f} m。甲板浸水封顶规则：当波面高于含梁拱甲板边线时，横剖面面积按含梁拱满浸横剖面面积封顶；当波面位于甲板边线以上 {CAMBER:.2f} m 范围内时按梁拱段平滑过渡。尾悬体 {TAIL_LEN:g} m 另行计入。")
-add_figure(doc, OUT / "figs" / "bonjean_20st.png", f"图2-1 “{SHIP_NAME}”20 站邦戎曲线加密与面积校验", width_cm=15.2)
+add_landscape_figure_page(doc, OUT / "figs" / "bonjean_20st.png", f"图2-1 “{SHIP_NAME}”20 站邦戎曲线图（横放放大示意）", width_cm=25.6, max_height_cm=16.8)
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[7]["title"], 1)
@@ -306,6 +306,8 @@ add_equation(
     + m_r("−") + m_sub(m_r("S"), m_r("3")),
     eq_no="4-3", space_before=0.5, space_after=0.5,
 )
+para(doc, f"式中：∇=Δ/(ρk)={num(STATIC['equilibrium']['V_total_molded_m3'], 3)} m³ 为型排水体积（Δ={num(LOAD['total_weight_t'], 3)} t，ρ=1.0 t/m³，k={num(PD['shell_appendage_factor_k'], 6)}）；S2=∑w·FA、S3=∑w·i·FA、S5=∑w·ΔF、S6=∑w·i·ΔF、S7=∑w·i²·ΔF（ΔF=FB−FA，站 0 与站 20 权 w=0.5，其余站 w=1.0；i 为距 AP 站号 0..20，ε=−0.5 m 中拱 / +0.5 m 中垂；尾悬体另按细分梯形计入）。",
+     size=8.6, space_after=1.0, line_spacing=1.12)
 for key, ttitle in ITER_SPECS:
     st = WAVE125[key]
     rows = []
@@ -405,30 +407,77 @@ for sk, label in [("r_1.25_hog", "r=1.25 m 中拱"), ("r_1.25_sag", "r=1.25 m �
 add_table(doc, ["工况", "麦卡尔波浪弯矩幅值 (kN·m)", "CCS 2026 §2.2.4.5 Mw (kN·m)", "比值"], mwrows,
           [4.8, 4.2, 4.8, 2.8], title="表5-4 麦卡尔波浪附加弯矩与 CCS 2026 规范公式对比", font_size=8.8,
           aligns=["left", "center", "center", "center"])
-para(doc, f"CCS 2026 §2.2.4.5 规范波浪附加弯矩 Mw={num(mw_ccs, 2)} kN·m（A 级 a_w=1.0、KM=1.0、规则 Cb 截断 {num(PD['Cb_rule_clamped'], 3)}）；本计算未作史密斯修正，按教材说明通常偏高约 15%~35%，表中比值供工程判断与总纵强度包络取值参考。"
+para(doc, f"CCS 2026 §2.2.4.5 规范波浪附加弯矩 Mw={num(mw_ccs, 2)} kN·m（A 级 a_w=1.0、K_M=1.0、规则 Cb 截断 {num(PD['Cb_rule_clamped'], 3)}）；本计算未作史密斯波浪压力折减修正，表 5-4 实算麦卡尔波浪附加弯矩为主算中拱 {num(STATES['r_1.25_hog']['Mw_ratio_to_CCS2026'], 3)}×Mw、中垂 {num(STATES['r_1.25_sag']['Mw_ratio_to_CCS2026'], 3)}×Mw（附录 r=2.50 m 中拱 {num(STATES['r_2.50_hog']['Mw_ratio_to_CCS2026'], 3)}×Mw、中垂 {num(STATES['r_2.50_sag']['Mw_ratio_to_CCS2026'], 3)}×Mw），仅供对比参考；法定总纵强度校核仍采用 CCS 2026 §2.2.4.5 Mw 基准。"
           f"静水与波浪叠加后控制工况为 r=1.25 m 中垂，M_min={num(STATES['r_1.25_sag']['M_min']['value'], 2)} kN·m（x_mid={num(STATES['r_1.25_sag']['M_min']['x_mid_m'], 2)} m）。"
-          f"首尾端剪力、弯矩闭合均小于 1% 峰值，满足积分闭合要求。")
-add_figure(doc, OUT / "figs" / "qnm_r125_hog_sag.png", "图5-1 r=1.25 m 中拱/中垂工况 20 站剪力 N(x) 与弯矩 M(x) 分布", width_cm=13.8)
+          f"首尾端剪力、弯矩闭合均小于 1% 峰值，满足积分闭合要求。（曲线大图见下页横放 A4 插页。）")
+add_landscape_figure_page(doc, OUT / "figs" / "qnm_r125_hog_sag.png", "图5-1 静水与 r=1.25 m 中拱/中垂工况载荷/剪力/弯矩分布（横放放大）", width_cm=25.0, max_height_cm=16.8)
 
 # ---------------------------------------------------------------------------
 heading(doc, OUTLINE[17]["title"], 1)
 para(doc, f"为复核《船舶结构设计1》指导书波高口径的影响，附录按 r=2.50 m（波高 5.00 m）重复麦卡尔平衡与载荷积分。计算仍采用相同 20 站加密型值、尾悬体与 k={num(PD['shell_appendage_factor_k'], 6)}，仅改变坦谷波半波高。")
+def _q_ext(st_summary, wave_obj):
+    if "q_max" in st_summary and "q_min" in st_summary:
+        return st_summary["q_max"], st_summary["q_min"]
+    cv = wave_obj["load"]["curves"]
+    xs, qs = cv["x_mid_m"], cv["q_kN_m"]
+    imax = max(range(len(qs)), key=lambda i: qs[i])
+    imin = min(range(len(qs)), key=lambda i: qs[i])
+    return {"value": qs[imax], "x_mid_m": xs[imax]}, {"value": qs[imin], "x_mid_m": xs[imin]}
+
+
 arows = []
-for sk, label in [("r_2.50_hog", "r=2.50 m 中拱"), ("r_2.50_sag", "r=2.50 m 中垂")]:
+_q250 = {}
+for sk, wk, label in [("r_2.50_hog", "hog", "r=2.50 m 中拱"), ("r_2.50_sag", "sag", "r=2.50 m 中垂")]:
     st = STATES[sk]
     tf_v = st.get("Tf_m") if st.get("Tf_m") is not None else _DRAFT_MAP[sk][0]
     ta_v = st.get("Ta_m") if st.get("Ta_m") is not None else _DRAFT_MAP[sk][1]
+    qmx, qmn = _q_ext(st, WAVE250[wk])
+    _q250[wk] = (qmx, qmn)
+    qstr = (f"+{num(qmx['value'], 2)} @{num(qmx['x_mid_m'], 2)} m\n"
+            f"{num(qmn['value'], 2)} @{num(qmn['x_mid_m'], 2)} m")
     arows.append([label, num(tf_v, 3), num(ta_v, 3), num(st["Mw_amplitude_kNm"], 2),
-                  num(st["N_min"]["value"], 2), num(st["M_min"]["value"], 2), num(st["Mw_ratio_to_CCS2026"], 3)])
-add_table(doc, ["工况", "Tf (m)", "Ta (m)", "Mw幅值 (kN·m)", "Nmin (kN)", "Mmin (kN·m)", "与 CCS Mw 比值"],
-          arows, [3.0, 1.7, 1.7, 2.7, 2.4, 2.6, 2.5], title="表A-1 r=2.50 m 《船舶结构设计1》指导书波高口径极值对照表",
-          font_size=8.2, aligns=["left"] + ["center"] * 6)
+                  qstr, num(st["N_min"]["value"], 2), num(st["M_min"]["value"], 2), num(st["Mw_ratio_to_CCS2026"], 3)])
+add_table(doc, ["工况", "Tf (m)", "Ta (m)", "Mw幅值 (kN·m)", "q_max / q_min\n(kN/m, x舯)", "Nmin (kN)", "Mmin (kN·m)", "与 CCS Mw 比值"],
+          arows, [2.5, 1.35, 1.35, 2.25, 3.45, 1.9, 2.05, 1.75], title="表A-1 r=2.50 m 《船舶结构设计1》指导书波高口径极值对照表",
+          font_size=7.6, aligns=["left"] + ["center"] * 7, cell_pad=14)
 r_eq = WAVE250["hog"]["equilibrium"]
 r_g = WAVE250["sag"]["equilibrium"]
 para(doc, f"r=2.50 m 时中拱平衡轴 Tf/Ta={num(r_eq['Tf_axis_m'], 3)}/{num(r_eq['Ta_axis_m'], 3)} m，中垂 Tf/Ta={num(r_g['Tf_axis_m'], 3)}/{num(r_g['Ta_axis_m'], 3)} m；"
+          f"载荷极值位置：中拱 q_max=+{num(_q250['hog'][0]['value'],2)} kN/m（x_mid={num(_q250['hog'][0]['x_mid_m'],2)} m）、q_min={num(_q250['hog'][1]['value'],2)} kN/m（x_mid={num(_q250['hog'][1]['x_mid_m'],2)} m）；"
+          f"中垂 q_max=+{num(_q250['sag'][0]['value'],2)} kN/m（x_mid={num(_q250['sag'][0]['x_mid_m'],2)} m）、q_min={num(_q250['sag'][1]['value'],2)} kN/m（x_mid={num(_q250['sag'][1]['x_mid_m'],2)} m）。"
           f"相比 r=1.25 m 主算，中拱/中垂波浪弯矩幅值分别增大至 {num(STATES['r_2.50_hog']['Mw_amplitude_kNm'], 2)} / {num(STATES['r_2.50_sag']['Mw_amplitude_kNm'], 2)} kN·m，"
-          f"中垂总弯矩极值达 {num(STATES['r_2.50_sag']['M_min']['value'], 2)} kN·m。该对照仅用于说明旧口径偏保守的原因，正式设计仍采用 CCS 2026 A 级 r=1.25 m 主算结果。")
-add_figure(doc, OUT / "figs" / "qnm_r250_compare.png", "图A-1 r=2.50 m 与 r=1.25 m 工况剪力/弯矩包络对比", width_cm=13.5)
+          f"中垂总弯矩极值达 {num(STATES['r_2.50_sag']['M_min']['value'], 2)} kN·m。该对照仅用于说明指导书大波高口径偏保守的原因，正式设计仍采用 CCS 2026 A 级 r=1.25 m 主算结果。（曲线大图见下页横放 A4 插页。）",
+     size=8.8, space_after=0.8, line_spacing=1.10)
+_a2_rows = []
+for _k, _lbl in (("hog", "中拱"), ("sag", "中垂")):
+    for _it in WAVE250[_k]["muckle_iterations"]:
+        _chk = _it.get("check_after_update", {})
+        _a2_rows.append([_lbl, str(_it["iter"]), num(_it["Tf_before_m"], 4), num(_it["Ta_before_m"], 4),
+                         num(_it["xi0_m"], 4), num(_it["b_m"], 4), num(_it["df_applied_m"], 4), num(_it["da_applied_m"], 4),
+                         num(_chk.get("V_total_molded_m3"), 2), small(_it.get("disp_err_pct") or 0.0, 5),
+                         small(_it.get("xb_err_pct_L") or 0.0, 5)])
+add_table(doc, ["工况", "轮次", "前 Tf (m)", "前 Ta (m)", "ξ0 (m)", "b (m)", "后 Tf (m)", "后 Ta (m)", "V总 (m³)", "排水误差 (%)", "浮心误差 (%L)"],
+          _a2_rows, [1.05, 0.85, 1.5, 1.5, 1.35, 1.35, 1.5, 1.5, 1.85, 2.05, 2.1],
+          title="表A-2 r=2.50 m 中拱/中垂麦卡尔法主迭代过程表（精修收敛至表A-1）",
+          font_size=6.6, aligns=["center"] * 11, cell_pad=8)
+_h250_t = WAVE250["hog"]["muckle_iterations"][0]["table_3_5_20st"]["rows"]
+_s250_t = WAVE250["sag"]["muckle_iterations"][0]["table_3_5_20st"]["rows"]
+_h250_l = WAVE250["hog"]["load"]["stations"]
+_s250_l = WAVE250["sag"]["load"]["stations"]
+_a3_rows = []
+for _i in range(len(_h250_l)):
+    _a3_rows.append([
+        str(_h250_t[_i]["i"]), num(_h250_t[_i]["x_mid_m"], 2),
+        num(_h250_t[_i]["FA_m2"], 2), num(_h250_t[_i]["dF_m2"], 2),
+        num(_s250_t[_i]["FA_m2"], 2), num(_s250_t[_i]["dF_m2"], 2),
+        num(_h250_l[_i]["N_kN"], 1), num(_h250_l[_i]["M_kNm"], 1),
+        num(_s250_l[_i]["N_kN"], 1), num(_s250_l[_i]["M_kNm"], 1),
+    ])
+add_table(doc, ["站 i", "x舯 (m)", "拱 FA (m²)", "拱 ΔF (m²)", "垂 FA (m²)", "垂 ΔF (m²)", "拱 N (kN)", "拱 M (kN·m)", "垂 N (kN)", "垂 M (kN·m)"],
+          _a3_rows, [0.9, 1.3, 1.5, 1.45, 1.5, 1.45, 1.9, 2.35, 1.9, 2.35],
+          title="表A-3 r=2.50 m 20 站初轮麦卡尔面积项与最终剪力/弯矩汇总表",
+          font_size=6.3, aligns=["center"] * 10, cell_pad=6)
+add_landscape_figure_page(doc, OUT / "figs" / "qnm_r250_compare.png", "图A-1 r=2.50 m 与 r=1.25 m 工况剪力/弯矩包络对比（横放放大）", width_cm=25.0, max_height_cm=16.8, restore_portrait=False)
 
 finalize(doc, f"《船舶结构设计1》大作业计算书 - {SHIP_TAG}", "总纵弯曲外力计算")
 save_with_toc_sidecar(doc, DOCX, TOC_JSON, PDF.name, OUTLINE,

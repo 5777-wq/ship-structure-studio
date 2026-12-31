@@ -17,7 +17,7 @@ if _CLI.out_dir:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from doc_common import (OUT, add_cover, add_equation, add_figure, add_table, add_toc, bullet, cell_text,
-                        finalize, formula, get_doc_meta, heading, m_delim, m_frac, m_nary, m_r, m_sub, m_sup, num, para,
+                        finalize, formula, fx, get_doc_meta, heading, m_delim, m_frac, m_nary, m_r, m_sub, m_sup, num, para,
                         save_with_toc_sidecar, setup_document, short_comp_id)
 
 D1 = json.load(open(OUT / "design1_results.json", encoding="utf-8"))
@@ -122,18 +122,27 @@ heading(doc, OUTLINE[2]["title"], 2)
 para(doc, f"（1）静水工况：取 M_s={f(STRESS['static']['M_kNm'],2)} kN·m（中垂绝对值）与 W_甲板(VD)={f(STRESS['static']['W_deck_VD_used'],2)} cm²·m、W_底={f(STRESS['static']['W_bottom_used'],2)} cm²·m，"
           f"正应力许用值 [σ_s]={SIG_S_LIM:g} MPa；静水剪力 F={f(STRESS['shear_static']['F_kN'],2)} kN，剪应力许用值 [τ_s]={TAU_S_LIM:g} MPa。")
 para(doc, f"（2）航行组合工况：M=|M_s|+M_w={f(STRESS['voyage']['M_total_kNm'] if False else STRESS['voyage']['M_kNm'],2)} kN·m，正应力许用值 [σ_1]={SIG_V_LIM:g} MPa；"
-          f"剪力按 F={f(STRESS['shear_voyage']['F_kN'],2)} kN（含 KF=1.0 波浪附加剪力包络）校核，剪应力许用值 [τ_1]={TAU_V_LIM:g} MPa，并同时列出 K_F=0.7 中段剪力工况 τ_max={f(STRESS['shear_voyage_KF07_mid']['tau_max_MPa'],2)} MPa。")
+          f"剪力按 F={f(STRESS['shear_voyage']['F_kN'],2)} kN（按 §2.2.4.11（公式）/§2.2.4.12（许用值），含 KF=1.0 波浪附加剪力包络）校核，剪应力许用值 [τ_1]={TAU_V_LIM:g} MPa，并同时列出 K_F=0.7 中段剪力工况 τ_max={f(STRESS['shear_voyage_KF07_mid']['tau_max_MPa'],2)} MPa。")
 para(doc, f"（3）+5%M / +10%N 余量工况：M_s={f(marg['M_static_kNm'],2)} kN·m、航行组合弯矩 M₁={f(marg['M_voyage_kNm'],2)} kN·m、N_s={f(marg['N_static_kN'],2)} kN；"
           f"对应正应力 σ_s={f(marg['sigma_static_deck_MPa'],2)} MPa（甲板）/ {f(marg['sigma_static_bottom_MPa'],2)} MPa（船底）、σ_1={f(marg['sigma_voyage_deck_MPa'],2)} / {f(marg['sigma_voyage_bottom_MPa'],2)} MPa；剪应力相应放大到包络工况（K_F=1.0）τ_max={f(STRESS['shear_design_margin']['voyage_110N_plus_Fw_env']['tau_max_MPa'],2)} MPa。")
-para(doc, f"（4）《船舶结构设计1》麦卡尔法未作史密斯修正的参考值：中拱 M={f(STRESS['m1_wave_total_reference']['hog']['M_total_abs_kNm'],2)} kN·m 对应甲板/船底应力 {f(STRESS['m1_wave_total_reference']['hog']['sigma_deck_VD_ref_MPa'],2)}/{f(STRESS['m1_wave_total_reference']['hog']['sigma_bottom_ref_MPa'],2)} MPa；"
-          f"中垂 M={f(STRESS['m1_wave_total_reference']['sag']['M_total_abs_kNm'],2)} kN·m 对应 {f(STRESS['m1_wave_total_reference']['sag']['sigma_deck_VD_ref_MPa'],2)}/{f(STRESS['m1_wave_total_reference']['sag']['sigma_bottom_ref_MPa'],2)} MPa，均低于相应许用值。")
+_m1_ref = STRESS["m1_wave_total_reference"]
+_b01_ref_sig = abs(float(_m1_ref["sag"]["M_total_abs_kNm"])) * abs(float(BUCK[0]["inputs"]["z_m"]) - float(SEC["zn_m"])) / (float(SEC["I_cm2m2"]) * 100.0) * 10.0 if SEC.get("I_cm2m2") else 0.0
+_b01_u_lim = float(BUCK[0]["governing_allow_MPa"])
+_b01_cr_val = float(BUCK[0]["sigma_cr_MPa"])
+_b01_ref_note = (
+    f"若直接拿未计史密斯折减的静置波参考值 −{f(_m1_ref['sag']['M_total_abs_kNm'],2)} kN·m 套用 B01 屈曲校核，则 σ={f(_b01_ref_sig,2)} MPa"
+    + (f" 虽低于弹性临界应力 σ_cr={f(_b01_cr_val,2)} MPa，但超过 §2.2.5.11 的 0.8σ_u={f(_b01_u_lim,2)} MPa（按未修正参考口径不满足）；" if _b01_ref_sig > _b01_u_lim else f" ≤ 0.8σ_u={f(_b01_u_lim,2)} MPa；")
+    + f"法定校核按 §2.2.4.5 规范 Mw 口径计算，{f(BUCK[0]['sigma_comp_MPa'],2)}≤{f(_b01_u_lim,2)} MPa 满足要求。"
+)
+para(doc, f"（4）《船舶结构设计1》麦卡尔法未作史密斯修正的参考值：中拱 M={f(_m1_ref['hog']['M_total_abs_kNm'],2)} kN·m 对应甲板/船底应力 {f(_m1_ref['hog']['sigma_deck_VD_ref_MPa'],2)}/{f(_m1_ref['hog']['sigma_bottom_ref_MPa'],2)} MPa；"
+          f"中垂 M={f(_m1_ref['sag']['M_total_abs_kNm'],2)} kN·m 对应 {f(_m1_ref['sag']['sigma_deck_VD_ref_MPa'],2)}/{f(_m1_ref['sag']['sigma_bottom_ref_MPa'],2)} MPa，均低于相应许用值。{_b01_ref_note}")
 _bb_bt = GEO['hatch_b_m'] / GEO['B']
 _nu_bt = float(GEO.get('nu_bulk', 0.65))
 if _bb_bt >= 0.70 - 1e-9:
     if _nu_bt <= 0.45 + 1e-9:
         _bt_par = f"（5）弯扭组合强度适用性论证：本船舱口宽与船宽比 b/B={f(_bb_bt,3)}≥0.70，且装载重散货 ν={_nu_bt:g}≤0.45 m³/t，按 CCS 2026 §8.2.3.3 应进行弯扭组合强度校核。"
     else:
-        _bt_par = f"（5）弯扭组合强度适用性论证：本船舱口宽与船宽比 b/B={f(_bb_bt,3)}≥0.70，但按 CCS 2026 §8.2.3.3 仅船长≥40 m 且装载集装箱或积载因数 ν≤0.45 m³/t 颗粒状散货的大舱口船要求校核弯扭组合强度；本船装载一般散货 ν={_nu_bt:g}>0.45，依法豁免弯扭组合强度校核。"
+        _bt_par = f"（5）弯扭组合强度适用性论证：本船舱口宽与船宽比 b/B={f(_bb_bt,3)}≥0.70，按第 2 章一般条款 §2.2.1.3(1)「除另有明确规定外」触发检查条件；但第 8 章大舱口船专门条款 §8.2.3.3 明确限定仅装载集装箱或积载因数 ν≤0.45 m³/t 颗粒状散货的大舱口船要求校核弯扭组合强度，本船装载一般散货 ν={_nu_bt:g}>0.45，按专门条款优先原则无需按 §8.2.4 校核弯扭组合强度。"
 else:
     _bt_par = f"（5）弯扭组合强度适用性论证：本船舱口宽与船宽比 b/B={f(_bb_bt,3)}<0.70，按 CCS 2026 §8.2.3.3 不要求校核弯扭组合强度。"
 para(doc, _bt_par)
@@ -149,7 +158,7 @@ heading(doc, OUTLINE[5]["title"], 2)
 items = SEC["items"]
 irows = []
 for idx, it in enumerate(items, 1):
-    irows.append([str(idx), it["name"], str(it.get("qty_full_ship", "—")), f(it.get("A_total_cm2"), 2), f(it.get("z_m"), 4),
+    irows.append([str(idx), fx(it["name"]), str(it.get("qty_full_ship", "—")), f(it.get("A_total_cm2"), 2), f(it.get("z_m"), 4),
                   f(it.get("A_times_z_cm2m"), 2), f(it.get("i_local_total_cm2m2"), 2),
                   f(it.get("I_parallel_cm2m2"), 2), f(it.get("I_contrib_cm2m2"), 2)])
 add_table(doc, ["序号", "剖面构件", "数量", "A (cm²)", "z (m)", "A·z (cm²·m)", "局部惯性矩 i0 (cm²·m²)", "平行轴移轴项 (cm²·m²)", "总惯性矩贡献 (cm²·m²)"],
@@ -315,7 +324,7 @@ for b in BUCK:
     if gov is None:
         gov = b.get("sigma_cr_MPa")
     work = b.get("tau_actual_max_MPa") if is_shear else b.get("sigma_comp_MPa")
-    brows.append([short_comp_id(b["id"]), b["name"], b["clause"], f(inp.get("t_mm"), 1), f(inp.get("delta_t_mm"), 1),
+    brows.append([short_comp_id(b["id"]), fx(b["name"]), b["clause"], f(inp.get("t_mm"), 1), f(inp.get("delta_t_mm"), 1),
                   f(inp.get("t_b_mm"), 1), s_val, f(e_val, 2), f(gov, 2), f(work, 2), f(b.get("ratio"), 3),
                   "满足" if b.get("pass") else "不满足"])
 add_table(doc, ["编号", "板格 / 骨材", "规范条款", "t (mm)", "Δt (mm)", "t_b (mm)", "s/l (m)", "σE 或 τE (MPa)", "σcr/允许 (MPa)", "工作应力 (MPa)", "比值", "判定"],
@@ -330,7 +339,7 @@ para(doc, f"强力甲板板格 B01 按 §2.2.5.9+§2.2.5.11 后屈曲校核：t=
           f"工作压应力 σ_comp(z={f(bi['z_m'],4)} m)={f(b01['sigma_comp_MPa'],2)} MPa，比值 {f(b01['ratio'],4)}≤1，满足要求。")
 para(doc, f"其余板格/骨材摘要：舱口围板板格 B02/B03 临界应力 {f(BUCK[1]['sigma_cr_MPa'],2)}/{f(BUCK[2]['sigma_cr_MPa'],2)} MPa，工作应力 {f(BUCK[1]['sigma_comp_MPa'],2)}/{f(BUCK[2]['sigma_comp_MPa'],2)} MPa；"
           f"船底板格 B04、内底板格 B05 临界应力均 {f(BUCK[3]['sigma_cr_MPa'],2)} MPa，工作应力 {f(BUCK[3]['sigma_comp_MPa'],2)}/{f(BUCK[4]['sigma_comp_MPa'],2)} MPa；"
-          f"船底纵骨 B06、内底纵骨 B07 临界应力 {f(BUCK[5]['sigma_cr_MPa'],2)}/{f(BUCK[6]['sigma_cr_MPa'],2)} MPa（要求≥{f(BUCK[5].get('required_cr_MPa'),2)}/{f(BUCK[6].get('required_cr_MPa'),2)}）；"
+          f"船底纵骨 B06（所附船底板表面）、内底纵骨 B07（所附内底板表面）临界应力 {f(BUCK[5]['sigma_cr_MPa'],2)}/{f(BUCK[6]['sigma_cr_MPa'],2)} MPa（要求≥{f(BUCK[5].get('required_cr_MPa'),2)}/{f(BUCK[6].get('required_cr_MPa'),2)}，统一按 σ/(σ_cr/1.35) 计比值 {f(BUCK[5]['ratio'],4)}/{f(BUCK[6]['ratio'],4)}）；"
           f"舷侧/内舷剪切板格 B08/B09 临界剪应力 {f(BUCK[7]['tau_cr_MPa'],2)}/{f(BUCK[8]['tau_cr_MPa'],2)} MPa，工作剪应力 {f(BUCK[7]['tau_actual_max_MPa'],2)} MPa（比值 {f(BUCK[7]['ratio'],4)}/{f(BUCK[8]['ratio'],4)}），均满足要求。")
 _bs12 = D2.get("deck_beam_stiffness_22512")
 if _bs12:
